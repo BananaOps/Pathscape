@@ -100,7 +100,23 @@ func open(ctx context.Context) (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := store.Open(ctx, url)
+	// The database may start after us, as in a fresh install: wait for it
+	// a minute before giving up.
+	var s *store.Store
+	for wait := time.Second; ; wait *= 2 {
+		try, cancel := context.WithTimeout(ctx, 5*time.Second)
+		s, err = store.Open(try, url)
+		cancel()
+		if err == nil || wait > 30*time.Second {
+			break
+		}
+		slog.Warn("database not reachable yet, retrying", "in", wait.String(), "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

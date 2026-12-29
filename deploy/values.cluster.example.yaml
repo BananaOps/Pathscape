@@ -1,0 +1,28 @@
+# Copy to deploy/values.cluster.yaml (not tracked), fill in, then:
+#   skaffold run -p cluster
+# The secrets are created by hand first, see the README.
+server:
+  existingSecret: patchscape-server
+  oidc:
+    issuer: https://sso.example.com/realms/example
+    clientId: patchscape
+    publicUrl: https://patchscape.example.com
+    rolesClaim: groups
+    roles:
+      reader: [patchscape-readers]
+      ops: [patchscape-ops]
+      security: [patchscape-security]
+      admin: [patchscape-admins]
+  ingress:
+    enabled: true
+    className: nginx
+    host: patchscape.example.com
+    tlsSecret: patchscape-tls
+
+# Or a database inside the release, for a small team:
+# postgresql:
+#   enabled: true
+
+collector:
+  existingSecret: patchscape-collector
+  # ingressClasses: { public: exposed, private: internal }

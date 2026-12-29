@@ -30,7 +30,7 @@ curl -H "Authorization: Bearer $PATCHSCAPE_READ_TOKEN" http://127.0.0.1:8080/api
 
 ## Install on Kubernetes
 
-You need a PostgreSQL database and Trivy Operator. No image is published yet: build the `Dockerfile` and push it to your registry.
+You need Trivy Operator, and a PostgreSQL database: your own, or the one the chart can run (`postgresql.enabled`, one pod and one volume, no backup). The image is `docker.io/bananaops/pathscape`.
 
 ```sh
 kubectl create namespace patchscape
@@ -45,6 +45,21 @@ kubectl -n patchscape create secret generic patchscape-collector \
 The collector runs every six hours. To run it now: `kubectl -n patchscape create job first --from=cronjob/patchscape-collector`.
 
 To add a cluster, install the chart there with `server.enabled=false` and `collector.serverUrl`, using HTTPS.
+
+The chart also has `server.ingress` (class, host, TLS secret), `imagePullSecrets`, `nodeSelector`, `tolerations` and `affinity`.
+
+### With Skaffold
+
+Skaffold builds the image and deploys the chart to the **current kubectl context**: check it, or pass `--kube-context`.
+
+```sh
+skaffold dev --kube-context kind-kind   # local cluster: built-in PostgreSQL, trial token, http://localhost:8080
+kubectl -n patchscape get secret patchscape-generated -o jsonpath='{.data.read-token}' | base64 -d
+```
+
+The collector is off there, as it needs a source token: create it as above, then install the chart with `collector.enabled=true`.
+
+For a real cluster, copy `deploy/values.cluster.example.yaml` to `deploy/values.cluster.yaml` (not tracked), create the secrets, then `skaffold run -p cluster`: the image is pushed to the registry. `skaffold build -p release` pushes a multi-platform image tagged with the git tag.
 
 ### Single sign-on
 

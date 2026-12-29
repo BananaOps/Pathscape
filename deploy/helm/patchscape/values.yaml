@@ -1,13 +1,31 @@
 image:
-  repository: ghcr.io/bananaops/patchscape
+  repository: docker.io/bananaops/pathscape
   tag: ""  # appVersion by default
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Placement of every pod of the release.
+nodeSelector: {}
+tolerations: []
+affinity: {}
 
 server:
   enabled: true
   # Secret with the keys database-url, oidc-client-secret (single sign-on),
   # nvd-api-key (optional, raises the NVD rate limit for declared products)
   # and, for a trial only, read-token: a shared token that opens the read API.
+  # Optional with postgresql.enabled, which gives the database address.
   existingSecret: ""
+  # For a trial without single sign-on: the chart makes a random read-token,
+  # shown by: kubectl get secret <release>-generated -o jsonpath='{.data.read-token}' | base64 -d
+  trialReadToken: false
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {}
+    # Secret holding the certificate of host. Empty: no TLS.
+    tlsSecret: ""
   # Single sign-on with OpenID Connect: on when issuer is set.
   oidc:
     # Entra ID: https://login.microsoftonline.com/<tenant>/v2.0
@@ -54,6 +72,18 @@ server:
     epssUrl: ""
   resources:
     requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 1Gi }
+
+# A PostgreSQL inside the release, for a trial or a small team: one pod,
+# one volume, no backup. In production, give an external database in
+# server.existingSecret (database-url) and leave this off.
+postgresql:
+  enabled: false
+  image: postgres:18
+  storage: 8Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 1Gi }
 
 # Reads this cluster. Install it in each cluster, with or without the server.

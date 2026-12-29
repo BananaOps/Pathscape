@@ -1,5 +1,12 @@
 {{- if .Values.server.enabled }}
-{{- $secret := required "server.existingSecret is required" .Values.server.existingSecret }}
+{{- $secret := .Values.server.existingSecret }}
+{{- if not (or $secret .Values.postgresql.enabled) }}
+{{- fail "server.existingSecret is required, unless postgresql.enabled" }}
+{{- end }}
+{{- if not (or $secret .Values.server.trialReadToken .Values.server.oidc.issuer) }}
+{{- fail "nobody could read: set server.oidc.issuer, server.trialReadToken, or read-token in server.existingSecret" }}
+{{- end }}
+{{- $generated := include "patchscape.generated" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,9 +30,14 @@ spec:
           args: [serve]
           env:
             - name: PATCHSCAPE_DATABASE_URL
-              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: database-url } }
+              valueFrom: { secretKeyRef: { name: {{ .Values.postgresql.enabled | ternary $generated $secret }}, key: database-url } }
+            {{- if .Values.server.trialReadToken }}
+            - name: PATCHSCAPE_READ_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ $generated }}, key: read-token } }
+            {{- else if $secret }}
             - name: PATCHSCAPE_READ_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: read-token, optional: true } }
+            {{- end }}
             {{- with .Values.server.oidc }}
             {{- if .issuer }}
             - name: PATCHSCAPE_OIDC_ISSUER
@@ -33,7 +45,7 @@ spec:
             - name: PATCHSCAPE_OIDC_CLIENT_ID
               value: {{ required "server.oidc.clientId is required" .clientId | quote }}
             - name: PATCHSCAPE_OIDC_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: oidc-client-secret, optional: true } }
+              valueFrom: { secretKeyRef: { name: {{ required "server.existingSecret is required for single sign-on" $secret }}, key: oidc-client-secret, optional: true } }
             - name: PATCHSCAPE_PUBLIC_URL
               value: {{ required "server.oidc.publicUrl is required" .publicUrl | quote }}
             - name: PATCHSCAPE_OIDC_ROLES_CLAIM
@@ -50,8 +62,10 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- if $secret }}
             - name: PATCHSCAPE_NVD_API_KEY
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: nvd-api-key, optional: true } }
+            {{- end }}
             {{- with .Values.server.feeds }}
             {{- if not .enabled }}
             - name: PATCHSCAPE_FEEDS
@@ -75,6 +89,8 @@ spec:
               value: /etc/patchscape/catalogue.json
             {{- end }}
           ports: [{ name: http, containerPort: 8080 }]
+          # The database may need a minute on a fresh install.
+          startupProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5, failureThreshold: 24 }
           livenessProbe: { httpGet: { path: /healthz, port: http } }
           readinessProbe: { httpGet: { path: /readyz, port: http } }
           resources: {{- toYaml .Values.server.resources | nindent 12 }}
@@ -109,4 +125,31 @@ spec:
   selector: {{- include "patchscape.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
   ports: [{ name: http, port: 80, targetPort: http }]
+{{- with .Values.server.ingress }}
+{{- if .enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "patchscape.name" $ }}
+  labels: {{- include "patchscape.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tlsSecret }}
+  tls: [{ hosts: [{{ required "server.ingress.host is required" $.Values.server.ingress.host | quote }}], secretName: {{ . }} }]
+  {{- end }}
+  rules:
+    - host: {{ required "server.ingress.host is required" .host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "patchscape.name" $ }}, port: { name: http } } }
+{{- end }}
+{{- end }}
 {{- end }}
