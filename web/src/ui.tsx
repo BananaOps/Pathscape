@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import type { LucideIcon } from 'lucide-react';
-import { CalendarClock, CheckCircle2, CircleHelp, Eye, Flame, TriangleAlert, Hourglass, Skull, Globe, Lock } from 'lucide-react';
+import { CalendarClock, CheckCircle2, CircleHelp, Eye, Flame, TriangleAlert, Hourglass, Globe, Lock } from 'lucide-react';
 import type { Component, Exposure, Level, Severity } from './api';
 import { lookOf, type Icon } from './logos';
 
@@ -41,16 +41,15 @@ export const levelOf = (c: Component): number => {
 
 // Severity stays visible, but it no longer decides.
 export const SEVN: Record<Severity, string> = { CRITICAL: 'critique', HIGH: 'élevée', MEDIUM: 'moyenne', LOW: 'faible', UNKNOWN: 'inconnue' };
-export const SEVC: Record<Severity, string> = { CRITICAL: 'var(--urgent)', HIGH: 'var(--high)', MEDIUM: 'var(--planned)', LOW: 'var(--watch)', UNKNOWN: 'var(--watch)' };
 
-// The same colors as text, dark enough to read on a light background.
+// The color of each severity as text, dark enough to read on a light background.
 export const SEVI: Record<Severity, string> = { CRITICAL: 'var(--urgent-ink)', HIGH: 'var(--high-ink)', MEDIUM: 'var(--planned-ink)', LOW: 'var(--watch-ink)', UNKNOWN: 'var(--watch-ink)' };
 
 export const total = (c: Component) => c.critical + c.high + c.medium + c.low + c.unknown;
 
 export const pl = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
 
-export const pct = (p: number | null) => (p == null ? '–' : p >= 0.1 ? `${Math.round(p * 100)} %` : `${(p * 100).toFixed(1).replace('.', ',')} %`);
+export const pct = (p: number | null) => (p == null ? '–' : p > 0.99 ? 'plus de 99 %' : p >= 0.1 ? `${Math.round(p * 100)} %` : `${(p * 100).toFixed(1).replace('.', ',')} %`);
 
 export function ago(iso: string | null): string {
   if (!iso) return 'jamais';
@@ -97,8 +96,6 @@ export function Expo({ x }: { x: Exposure }) {
   if (x === 'internal') return <span className="tag"><Lock size={14} aria-hidden="true" />Interne</span>;
   return <span className="tag cyan"><CircleHelp size={14} aria-hidden="true" />Exposition inconnue</span>;
 }
-export const EXPO: Record<Exposure, string> = { exposed: 'exposé à Internet', internal: 'interne', unknown: 'inconnue' };
-export const Ransom = () => <span className="tag dark"><Skull size={14} aria-hidden="true" />Rançongiciel</span>;
 
 export function Due({ iso }: { iso: string | null }) {
   const d = due(iso);

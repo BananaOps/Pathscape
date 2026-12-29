@@ -24,7 +24,7 @@ export interface Fix {
   cves: Finding[];
 }
 
-const uniq = (l: string[]) => [...new Set(l)];
+export const uniq = (l: string[]) => [...new Set(l)];
 
 export function fixesOf(findings: Finding[]): Fix[] {
   const byPkg = new Map<string, Finding[]>();
@@ -50,11 +50,11 @@ export function fixesOf(findings: Finding[]): Fix[] {
 }
 
 // Where a package can be fixed in several branches, the one in service first.
-function fixedIn(f: Fix): string {
+export function fixedIn(fixed: string, installed: string): string {
   const branch = (v: string) => v.split('.').slice(0, 2).join('.');
-  return f.fixed.split(/,\s*/).sort((a, b) => Number(branch(b) === branch(f.installed)) - Number(branch(a) === branch(f.installed))).join(' ou ');
+  return fixed.split(/,\s*/).sort((a, b) => Number(branch(b) === branch(installed)) - Number(branch(a) === branch(installed))).join(' ou ');
 }
-const some = (l: string[]) => l.slice(0, 3).join(', ') + (l.length > 3 ? ` et ${l.length - 3} de plus` : '');
+export const some = (l: string[]) => l.slice(0, 3).join(', ') + (l.length > 3 ? ` et ${l.length - 3} de plus` : '');
 const named = (f: Fix) => some(f.pkgs);
 
 // Why the component has its level, in one or two sentences. It follows the
@@ -177,7 +177,7 @@ function Group({ title, hint, list, level, pick, picked, tickets, goCve, canDeci
     <ul>{list.slice(0, max).map((f) => { const tk = ticketsOf(f.findings, tickets), ok = f.findings.find(accepted), n = f.cves.length; return <li key={f.key}>
       {canDecide && (tk.free.length > 0 ? <input type="checkbox" checked={picked.has(f.key)} onChange={() => pick([f.key], !picked.has(f.key))} aria-label={`Choisir ${named(f)}`} /> : <span className="nobox" />)}
       <details><summary><span className="fx"><strong>{named(f)}</strong>
-        <span>{f.fixed ? <>{f.installed} → <b>{fixedIn(f)}</b></> : <>{f.installed}, aucun correctif</>}</span>
+        <span>{f.fixed ? <>{f.installed} → <b>{fixedIn(f.fixed, f.installed)}</b></> : <>{f.installed}, aucun correctif</>}</span>
         <small>{f.fixed ? 'Ferme ' : ''}{pl(n, 'faille', 'failles')}{f.kev > 0 ? `, dont ${pl(f.kev, 'exploitée', 'exploitées')}` : ''}{level && f.deadline ? <>, <Due iso={f.deadline} /></> : ''}</small></span>
         {level && <Pill k={f.k} />}<ChevronDown size={18} aria-hidden="true" /></summary>
         <ul className="cvs">{f.cves.map((x) => <li key={x.vulnerability}><button onClick={() => goCve(x.vulnerability)}><b>{x.vulnerability}</b>{x.kev && <Kev />}<span>{x.title || 'Sans titre'}</span>

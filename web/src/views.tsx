@@ -1,11 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Rss, Info, MapPinned, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, Flame, Layers, Plug, TriangleAlert, XCircle, Rss, Info, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
 import { LATELY, acceptances, api, last, type RecentRisks, type Acceptance, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
-import { LV, LEVEL, SEVN, SEVC, SEVI, Err, useSettled, EXPO, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Ransom, Due, ago, date, pl, pct } from './ui';
-import { AcceptanceList, AcceptedTag, Decide, accepted } from './decisions';
-import { TicketList, TicketTag, ticketsOf } from './tickets';
+import { LV, LEVEL, Err, useSettled, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Due, ago, pl, pct } from './ui';
+import { CveDetail } from './cve';
+import { AcceptanceList } from './decisions';
+import { TicketList } from './tickets';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 
@@ -120,7 +121,7 @@ export const List = memo(function List({ list, open, sel }: { list: Component[];
 });
 
 const PAGE = 100;
-export function CveView({ all: fleet, rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open, toMap }: { all: Component[]; rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void; toMap: (id: string) => void }) {
+export function CveView({ all: fleet, rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open, toMap, unknownExposed }: { all: Component[]; unknownExposed: boolean; rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void; toMap: (id: string) => void }) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<'' | 'kev' | 'fixable'>('');
   const asked = useSettled(q.trim());
   const [page, setPage] = useState(() => last<VulnPage>('cves')), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -154,38 +155,21 @@ export function CveView({ all: fleet, rev, tickets, canWrite, canAccept, reload,
     if (cur) api.affected(cur.id).then((l) => { if (live) setAff(l); }, (e: Error) => { if (live) { setAff([]); setErr(e.message); } });
     return () => { live = false; };
   }, [cur?.id, rev, again]);
-  const comps = useMemo(() => { const m = new Map<number, Finding[]>(); for (const f of aff ?? []) m.set(f.componentId, [...(m.get(f.componentId) ?? []), f]); return [...m.values()]; }, [aff]);
+  // On a small screen the detail is under the list: bring it into view.
+  const detail = useRef<HTMLDivElement>(null), ready = !!page;
+  useEffect(() => { if (pick && ready && matchMedia('(max-width:760px)').matches) detail.current?.scrollIntoView({ block: 'start' }); }, [pick, ready]);
   if (!page) return <section className="page">{err ? <Err>{err}</Err> : <p className="muted">Chargement…</p>}</section>;
-  const k = cur ? LEVEL[cur.level] : 3, tks = ticketsOf(aff ?? [], tickets).tickets, oks = [...new Map((aff ?? []).filter(accepted).map((f) => [f.acceptanceId, f])).values()];
   return <section className="page two full">
     <div className="card flush cvl">
       <div className="ct pad"><Bug size={19} aria-hidden="true" /><h2 className="h" role="status">{pl(page.total, 'CVE', 'CVE')}</h2>
         <select className="side" aria-label="Filtrer" value={only} onChange={(e) => setOnly(e.target.value as '' | 'kev' | 'fixable')}><option value="">Toutes</option><option value="kev">Exploitées (KEV)</option><option value="fixable">Avec correctif</option></select></div>
       <label className="srch"><input type="search" placeholder="Filtrer par identifiant ou titre" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filtrer les CVE" /></label>
       {err && <Err bar>{err}</Err>}
-      <div className="scroll">{all.map((v) => { const lk = LEVEL[v.level]; return <button key={v.id} className="row" aria-current={v.id === cur?.id ? 'true' : undefined} onClick={() => setPick(v.id)}>{v.id === cur?.id && <motion.i layoutId="cve" className="pick" transition={spring} />}<span className="tile" style={{ width: 34, height: 34, background: LV[lk].c, color: LV[lk].t }}>{v.kev ? <Flame size={18} aria-hidden="true" /> : <Bug size={18} aria-hidden="true" />}</span><span><strong>{v.title || v.id}</strong><small>{v.id}, EPSS {pct(v.epss)}</small></span><em>{v.components}<Boxes size={15} aria-label="composants" /></em></button>; })}
+      <div className="scroll">{all.map((v) => { const lk = LEVEL[v.level]; return <button key={v.id} className="row" aria-current={v.id === cur?.id ? 'true' : undefined} onClick={() => setPick(v.id)}>{v.id === cur?.id && <motion.i layoutId="cve" className="pick" transition={spring} />}<span className="tile" style={{ width: 34, height: 34, background: LV[lk].c, color: LV[lk].t }}>{v.kev ? <Flame size={18} aria-hidden="true" /> : <Bug size={18} aria-hidden="true" />}</span><span><strong>{v.title || v.id}</strong><small>{v.id}{v.epss != null && `, risque ${pct(v.epss)}`}</small></span><em>{v.components}<Boxes size={15} aria-label="composants" /></em></button>; })}
         {page.total > all.length && <button className="btn sec" aria-disabled={busy} onClick={() => { if (!busy) more(); }}>Afficher plus ({(page.total - all.length).toLocaleString('fr-FR')})</button>}</div>
     </div>
-    {cur ? <motion.div className="card dt" key={cur.id} initial={{ opacity: 0.4, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-      <div className="dh"><div><p className="ex">{cur.id}</p><h2>{cur.title || cur.id}</h2></div><Pill k={k} /></div>
-      <div className="badges">{cur.kev && <Kev />}{cur.ransomware && <Ransom />}<span className="tag" style={{ background: 'var(--fill)', color: SEVI[cur.severity] }}>Gravité {SEVN[cur.severity]}</span></div>
-      <div className="g3">
-        <div className="gz"><p>Probabilité EPSS<strong>{pct(cur.epss)}</strong></p><div><motion.i initial={{ width: 0 }} animate={{ width: (cur.epss ?? 0) * 100 + '%' }} transition={spring} style={{ background: LV[k].c }} /></div><small>{cur.epssPercentile != null ? `plus probable que ${Math.round(cur.epssPercentile * 100)} % des CVE` : 'non publiée'}</small></div>
-        <div className="gz"><p>Score CVSS<strong>{cur.score != null ? cur.score.toFixed(1).replace('.', ',') : 'inconnu'}</strong></p><div><motion.i initial={{ width: 0 }} animate={{ width: (cur.score ?? 0) * 10 + '%' }} transition={spring} style={{ background: SEVC[cur.severity] }} /></div></div>
-        <div className="gz"><p>Exploitation</p><span className="ex">{cur.kev ? <><Flame size={16} aria-hidden="true" />constatée{cur.kevAdded ? ` depuis le ${date(cur.kevAdded)}` : ''}</> : 'non constatée'}</span></div>
-      </div>
-      <div className="g3">
-        <div className="gz"><p>Correctif</p><span className="ex">{cur.fixable ? <><Wrench size={16} aria-hidden="true" />disponible</> : 'aucun pour l’instant'}</span></div>
-        <div className="gz"><p>Ouverte depuis</p><span className="ex">{date(cur.openedAt)}</span></div>
-        <div className="gz"><p>Exposition</p><span className="ex">{EXPO[cur.exposure]}</span></div>
-      </div>
-      {cur.link && <p><a className="lk2" href={cur.link} target="_blank" rel="noreferrer noopener">Fiche détaillée <ExternalLink size={14} aria-hidden="true" /></a></p>}
-      <Title sub i={Boxes} side={<button className="btn sec sm side" onClick={() => toMap(cur.id)}><MapPinned size={16} aria-hidden="true" />Voir sur la carte</button>}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>
-      {!aff && <p className="muted">Chargement…</p>}
-      <div className="af">{comps.map((fs) => { const f = fs[0], fk = LEVEL[f.level]; return <button key={f.componentId} onClick={() => open(f.componentId)}><Tile k={fk} c={byId.get(f.componentId) ?? { name: f.component, kind: '', versions: [] }} size={34} /><span><strong>{f.component}</strong><small>{[f.location, f.source].filter(Boolean).join(' · ')}</small><small className="ex">{[...new Set(fs.map((x) => `${x.package} ${x.installed}${x.fixed ? ' → ' + x.fixed : ''}`))].join(' · ')}</small><small><Due iso={f.deadline} /></small></span></button>; })}</div>
-      {(tks.length > 0 || oks.length > 0) && <div className="badges">{tks.map((t) => <TicketTag key={t.id} t={t} />)}{oks.map((f) => <AcceptedTag key={f.acceptanceId} f={f} />)}</div>}
-      {aff && <Decide findings={aff} tickets={tickets} canWrite={canWrite} canAccept={canAccept} done={(levels) => { setAgain((n) => n + 1); if (levels) reload(); else reloadTickets(); }} />}
-    </motion.div> : <div className="card none"><p>{missing ? 'Chargement…' : pick ? `${pick} n’est ouverte sur aucun composant.` : 'Aucune CVE ne correspond.'}</p></div>}
+    {cur ? <div ref={detail}><CveDetail key={cur.id} v={cur} findings={aff} byId={byId} tickets={tickets} canWrite={canWrite} canAccept={canAccept} unknownExposed={unknownExposed} open={open} toMap={toMap}
+      done={(levels) => { setAgain((n) => n + 1); if (levels) reload(); else reloadTickets(); }} /></div> : <div className="card none"><p>{missing ? 'Chargement…' : pick ? `${pick} n’est ouverte sur aucun composant.` : 'Aucune CVE ne correspond.'}</p></div>}
   </section>;
 }
 

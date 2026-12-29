@@ -188,7 +188,7 @@ function App() {
         {comps && view === 'sum' && <Summary list={base} tickets={tickets} rev={rev} sources={sources} rules={rules} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} open={open} go={goCve} toList={(k) => { setLv(k); nav('list'); }} toNew={() => nav('new')} />}
         {comps && view === 'new' && <RecentView rev={rev} goCve={goCve} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
-        {comps && view === 'cve' && <CveView all={all} rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} toMap={(id) => { setLv(-1); setPlace(''); setSrc(''); nav('map', id); }} />}
+        {comps && view === 'cve' && <CveView all={all} unknownExposed={rules?.unknownExposure !== 'internal'} rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} toMap={(id) => { setLv(-1); setPlace(''); setSrc(''); nav('map', id); }} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>

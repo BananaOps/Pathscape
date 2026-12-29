@@ -61,6 +61,7 @@ export interface Finding {
   kev: boolean;
   epss: number | null;
   epssPercentile: number | null;
+  exposure: Exposure;
   level: Level;
   reasons: string[];
   deadline: string | null;
