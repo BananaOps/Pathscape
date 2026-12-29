@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/bananaops/patchscape/internal/store"
@@ -20,12 +22,22 @@ func contextOf(exposure string, reached, critical, endOfSupport bool) triage.Con
 }
 
 func (a *server) components(ctx context.Context) ([]store.Component, error) {
-	list, err := a.store.Components(ctx)
-	if err != nil {
-		return nil, err
-	}
-	facts, err := a.store.OpenFacts(ctx)
-	if err != nil {
+	return remember(ctx, a, "components", a.workComponents)
+}
+
+func (a *server) workComponents(ctx context.Context) ([]store.Component, error) {
+	var (
+		list                []store.Component
+		facts               []store.Facts
+		fixes               map[int64][]store.ProductFix
+		err, errFacts, errX error
+		wg                  sync.WaitGroup
+	)
+	wg.Go(func() { facts, errFacts = a.store.OpenFacts(ctx) })
+	wg.Go(func() { fixes, errX = a.productFixes(ctx) })
+	list, err = a.store.Components(ctx)
+	wg.Wait()
+	if err := errors.Join(err, errFacts, errX); err != nil {
 		return nil, err
 	}
 	type agg struct {
@@ -59,10 +71,6 @@ func (a *server) components(ctx context.Context) ([]store.Component, error) {
 		if dl := a.rules.Deadline(d.Level, triage.Since(f.OpenedAt, f.KEVAdded)); dl != nil && (g.deadline == nil || dl.Before(*g.deadline)) {
 			g.deadline = dl
 		}
-	}
-	fixes, err := a.productFixes(ctx)
-	if err != nil {
-		return nil, err
 	}
 	for i := range list {
 		c, g := &list[i], by[list[i].ID]
@@ -113,6 +121,10 @@ func (a *server) decideFindings(list []store.Finding) []store.Finding {
 }
 
 func (a *server) vulnerabilities(ctx context.Context) ([]store.Vulnerability, error) {
+	return remember(ctx, a, "vulnerabilities", a.workVulnerabilities)
+}
+
+func (a *server) workVulnerabilities(ctx context.Context) ([]store.Vulnerability, error) {
 	list, err := a.store.Vulnerabilities(ctx)
 	if err != nil {
 		return nil, err

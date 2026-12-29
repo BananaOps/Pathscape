@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Boxes, Bug, CircleCheckBig, Flame, Link2, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
-import { acceptances as acceptApi, api, tickets as ticketsApi, type Acceptance, type Finding, type RecentRisk, type RecentRisks, type Tickets } from './api';
+import { LATELY, last, acceptances as acceptApi, api, tickets as ticketsApi, type Acceptance, type Finding, type RecentRisk, type RecentRisks, type Tickets } from './api';
 import { Modal } from './products';
 import { TicketDialog, ticketsOf } from './tickets';
 import { LEVEL, LV, Due, Err, Pill, ago, date, pl } from './ui';
@@ -94,23 +94,24 @@ const day = (d: string) => {
 
 // What was found, or became exploited, lately, and still waits for a decision.
 export function RecentView({ rev, goCve }: { rev: number; goCve: (id: string) => void }) {
-  const [days, setDays] = useState(7), [level, setLevel] = useState('high'), [open, setOpen] = useState(true), [first, setFirst] = useState(false);
-  const [data, setData] = useState<RecentRisks | null>(null), [err, setErr] = useState('');
+  const [ask, setAsk] = useState(LATELY), { days, level, open, first } = ask;
+  const set = (v: Partial<typeof LATELY>) => setAsk({ ...ask, ...v });
+  const [data, setData] = useState(() => last<RecentRisks>('recent')), [err, setErr] = useState('');
   useEffect(() => {
     let live = true;
-    api.recent({ days, level, open, first }).then((d) => { if (live) { setData(d); setErr(''); } }, (e: Error) => { if (live) setErr(e.message); });
+    api.recent(ask).then((d) => { if (live) { setData(d); setErr(''); } }, (e: Error) => { if (live) setErr(e.message); });
     return () => { live = false; };
-  }, [days, level, open, first, rev]);
+  }, [ask, rev]);
   const groups = useMemo(() => { const m = new Map<string, RecentRisk[]>(); for (const r of data?.list ?? []) m.set(r.day, [...(m.get(r.day) ?? []), r]); return [...m.entries()]; }, [data]);
   return <section className="page full">
     <div className="ctl">
-      <select aria-label="Période" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={1}>Dernières 24 heures</option><option value={7}>7 derniers jours</option><option value={30}>30 derniers jours</option></select>
-      <select aria-label="Niveau" value={level} onChange={(e) => setLevel(e.target.value)}><option value="urgent">Urgences seulement</option><option value="high">Urgences et prioritaires</option><option value="planned">Avec les planifiés</option><option value="">Tous les niveaux</option></select>
-      <label className="sw"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} /><span>À décider seulement</span></label>
+      <select aria-label="Période" value={days} onChange={(e) => set({ days: Number(e.target.value) })}><option value={1}>Dernières 24 heures</option><option value={7}>7 derniers jours</option><option value={30}>30 derniers jours</option></select>
+      <select aria-label="Niveau" value={level} onChange={(e) => set({ level: e.target.value })}><option value="urgent">Urgences seulement</option><option value="high">Urgences et prioritaires</option><option value="planned">Avec les planifiés</option><option value="">Tous les niveaux</option></select>
+      <label className="sw"><input type="checkbox" checked={open} onChange={(e) => set({ open: e.target.checked })} /><span>À décider seulement</span></label>
       <span className="muted" role="status">{data ? pl(data.total, 'CVE', 'CVE') : 'Chargement…'}</span>
     </div>
     {err && <Err>{err}</Err>}
-    {data && (data.first > 0 || first) && <p className="nt"><span>{first ? 'Le premier inventaire de chaque source est compris : ces failles étaient sans doute là avant.' : `${pl(data.first, 'CVE vient', 'CVE viennent')} du premier inventaire d’une source : nouvelles pour Patchscape, pas pour le parc.`} <button className="lnk" onClick={() => setFirst(!first)}>{first ? 'Les masquer' : 'Les afficher'}</button></span></p>}
+    {data && (data.first > 0 || first) && <p className="nt"><span>{first ? 'Le premier inventaire de chaque source est compris : ces failles étaient sans doute là avant.' : `${pl(data.first, 'CVE vient', 'CVE viennent')} du premier inventaire d’une source : nouvelles pour Patchscape, pas pour le parc.`} <button className="lnk" onClick={() => set({ first: !first })}>{first ? 'Les masquer' : 'Les afficher'}</button></span></p>}
     {groups.map(([d, list]) => <div key={d} className="card wide"><div className="ct"><h2 className="h">{day(d)}</h2><span className="muted side">{pl(list.length, 'CVE', 'CVE')}</span></div>
       {list.map((r) => { const k = LEVEL[r.level], left = r.components.length - r.ticketed - r.accepted; return <button key={r.id} className="row" onClick={() => goCve(r.id)}>
         <span className="tile" style={{ width: 34, height: 34, background: LV[k].c, color: LV[k].t }}>{r.kev ? <Flame size={18} aria-hidden="true" /> : <Bug size={18} aria-hidden="true" />}</span>

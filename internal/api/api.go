@@ -30,6 +30,7 @@ type server struct {
 	rules    triage.Rules
 	products Products
 	jira     *jira.Client
+	memo     memo
 }
 
 // New returns the handler. The inventory lists unpatched flaws, so every read
@@ -37,7 +38,7 @@ type server struct {
 // products may be nil: declarations then work, without refresh nor search.
 // So may tracker: no ticket is then made.
 func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, products Products, tracker *jira.Client) http.Handler {
-	a := &server{s, log, au, rules, products, tracker}
+	a := &server{store: s, log: log, auth: au, rules: rules, products: products, jira: tracker}
 	mux := http.NewServeMux()
 	au.Routes(mux)
 	mux.HandleFunc("GET /api/v1/me", a.read(func(r *http.Request) (any, error) { return r.Context().Value(identityKey{}), nil }))

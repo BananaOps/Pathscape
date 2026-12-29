@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -113,7 +114,7 @@ type RecentRisks struct {
 	First int           `json:"first"`
 }
 
-const maxRecent = 200
+const maxRecent, maxRecentDays = 200, 90
 
 // recent takes days (7), level (the least urgent one to show), open=1 to
 // leave out what is in a ticket or accepted, and first=1 to include the first
@@ -123,8 +124,8 @@ func (a *server) recent(ctx context.Context, r *http.Request) (RecentRisks, erro
 	days := 7
 	if s := q.Get("days"); s != "" {
 		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 || n > 90 {
-			return out, badRequest{errors.New("days: between 1 and 90")}
+		if err != nil || n < 1 || n > maxRecentDays {
+			return out, badRequest{fmt.Errorf("days: between 1 and %d", maxRecentDays)}
 		}
 		days = n
 	}
@@ -136,13 +137,21 @@ func (a *server) recent(ctx context.Context, r *http.Request) (RecentRisks, erro
 		}
 		least = n
 	}
-	rows, err := a.store.RecentFindings(ctx, time.Now().AddDate(0, 0, -days), a.rules.FirstInventory.Duration)
+	// One list for the longest time, whatever the number of days asked for.
+	rows, err := remember(ctx, a, "recent", func(ctx context.Context) ([]store.Recent, error) {
+		return a.store.RecentFindings(ctx, time.Now().AddDate(0, 0, -maxRecentDays), a.rules.FirstInventory.Duration)
+	})
 	if err != nil {
 		return out, err
 	}
 	by, first := map[string]*RecentRisk{}, map[string]bool{}
+	since, open := time.Now().AddDate(0, 0, -days), q.Get("open") == "1"
 	for _, f := range rows {
-		if q.Get("open") == "1" && (f.Accepted || f.Ticketed) {
+		known := triage.Since(f.OpenedAt, f.KEVAdded)
+		if known.Before(since) {
+			continue
+		}
+		if open && (f.Accepted || f.Ticketed) {
 			continue
 		}
 		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixable, Accepted: f.Accepted}, contextOf(f.Exposure, f.Reached, f.Critical, false))
@@ -153,7 +162,6 @@ func (a *server) recent(ctx context.Context, r *http.Request) (RecentRisks, erro
 			first[f.Vulnerability] = true
 			continue
 		}
-		known := triage.Since(f.OpenedAt, f.KEVAdded)
 		x := by[f.Vulnerability]
 		if x == nil {
 			x = &RecentRisk{ID: f.Vulnerability, Title: f.Title, KEV: f.KEV, EPSS: f.EPSS, Exploited: true, at: known}

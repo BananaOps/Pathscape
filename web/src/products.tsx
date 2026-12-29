@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Hourglass, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
-import { api, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
+import { api, last, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
 import { LV, LEVEL, SEVI, SEVN, Err, Tabs, tabPanel, levelOf, Pill, Tile, Logo, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
 import { lookOf } from './logos';
 
@@ -23,7 +23,7 @@ export function ProductsView({ me, comps, rules, open, reload, goCve }: { me: Me
 // The products in service: recognized in images or declared, by version,
 // with their CVEs, the components that run them and the version that fixes.
 function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: string) => void }) {
-  const [inv, setInv] = useState<InventoryProduct[] | null>(null);
+  const [inv, setInv] = useState(() => last<InventoryProduct[]>('inventory'));
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const [openP, setOpenP] = useState<string | null>(null);

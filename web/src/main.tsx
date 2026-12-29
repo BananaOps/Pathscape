@@ -32,6 +32,14 @@ function readHash(): { view: View; sel: number | null; cve: string } {
   return { view, sel: view !== 'cve' && a ? Number(a) || null : null, cve: view === 'cve' && a ? decodeURIComponent(a) : view === 'map' ? decodeURIComponent(b ?? (a && !Number(a) ? a : '')) : '' };
 }
 
+// Moving only writes the address, so these never change and the views they are
+// given to are not drawn again for them.
+const nav = (view: View, a: string | number | null = null) => { location.hash = `/${view}${a != null && a !== '' ? '/' + encodeURIComponent(String(a)) : ''}`; };
+const onMap = (id: number | null, cve: string) => { location.hash = '/map' + (id != null ? '/' + id : '') + (cve ? '/' + encodeURIComponent(cve) : ''); };
+const open = (id: number) => { const { view, cve } = readHash(); if (view === 'map') onMap(id, cve); else nav(view === 'cve' || view === 'prod' || view === 'new' ? 'list' : view, id); };
+const shut = () => { const { view, cve } = readHash(); if (view === 'map') onMap(null, cve); else nav(view); };
+const goCve = (id: string) => nav('cve', id);
+
 function Login({ done }: { done: (m: Me) => void }) {
   const [t, setT] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const [cfg, setCfg] = useState<{ sso: boolean; token: boolean } | null>(null);
@@ -101,19 +109,19 @@ function App() {
   const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrcState] = useState(() => localStorage.getItem('patchscape.source') ?? ''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
 
   useEffect(() => { const h = () => setRoute(readHash()); addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
-  const nav = (view: View, a: string | number | null = null) => { location.hash = `/${view}${a != null && a !== '' ? '/' + encodeURIComponent(String(a)) : ''}`; };
-
   const load = useCallback(async () => {
     setBusy(true); setErr('');
     try {
-      const [c, s] = await Promise.all([api.components(), api.sources()]);
-      setComps(c); setSources(s);
-      setRev((n) => n + 1);
+      const got = Promise.all([api.components(), api.sources()]);
       api.vulnerabilities({ limit: 1 }).then((p) => setCves(p.total), () => setCves(null));
       api.feeds().then(setFeeds, () => setFeeds([]));
       api.rules().then(setRules, () => setRules(null));
       linksApi.list().then(setLinks, () => setLinks([]));
       loadTickets();
+      const [c, s] = await got;
+      // What did not change keeps its identity, and so its drawing.
+      setComps((old) => { const by = new Map(old?.map((x) => [x.id, x])); return c.map((x) => { const o = by.get(x.id); return o && JSON.stringify(o) === JSON.stringify(x) ? o : x; }); });
+      setSources(s); setRev((n) => n + 1);
     } catch (x) {
       if (x instanceof Unauthorized) { token.clear(); setAuthed(false); } else setErr('Le serveur ne répond pas : ' + (x as Error).message);
     } finally { setBusy(false); }
@@ -151,8 +159,6 @@ function App() {
   const { view, sel } = route;
   const canWrite = me.roles.some((r) => ['ops', 'security', 'admin'].includes(r));
   const canAccept = me.roles.some((r) => ['security', 'admin'].includes(r));
-  const onMap = (id: number | null, cve: string) => { location.hash = '/map' + (id != null ? '/' + id : '') + (cve ? '/' + encodeURIComponent(cve) : ''); };
-  const open = (id: number) => (view === 'map' ? onMap(id, route.cve) : nav(view === 'cve' || view === 'prod' || view === 'new' ? 'list' : view, id)), shut = () => (view === 'map' ? onMap(null, route.cve) : nav(view)), goCve = (id: string) => nav('cve', id);
   const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
   return <MotionConfig reducedMotion="user"><div className={'shell' + (slim ? ' slim' : '')}>

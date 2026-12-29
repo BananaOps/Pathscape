@@ -21,6 +21,8 @@ collector or connector -> ingest.Report -> POST /api/v1/reports -> store.Ingest 
 - `internal/store`: migrations, ingestion and queries.
 - `internal/api`: HTTP API.
 
+The levels are worked out when they are read, from every open finding. The server keeps the result in memory and asks the database, at each request, whether anything changed: triggers note each transaction in the table `changes`. A list is therefore never served past a change, even one made by another replica. A new table that the lists read needs the trigger; a test checks that none is forgotten.
+
 Every integration, and the choice between pulling and receiving its data, is studied in [integrations.md](integrations.md) before it is written.
 
 ### Why a collector and not the Trivy Operator webhook

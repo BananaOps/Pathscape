@@ -120,10 +120,17 @@ const KEY = 'patchscape.token';
 
 export class Unauthorized extends Error {}
 
+// The last answer of each view, to show it at once when coming back; the view
+// asks again all the same. Only what a view opens with: a search is not kept.
+const kept = new Map<string, unknown>();
+const keep = <T,>(key: string, p: Promise<T>) => p.then((v) => { kept.set(key, v); return v; });
+export const last = <T,>(key: string) => (kept.get(key) as T | undefined) ?? null;
+export const forget = () => kept.clear();
+
 export const token = {
   get: () => sessionStorage.getItem(KEY) ?? '',
   set: (t: string) => sessionStorage.setItem(KEY, t),
-  clear: () => sessionStorage.removeItem(KEY),
+  clear: () => { sessionStorage.removeItem(KEY); forget(); },
 };
 
 export interface Me {
@@ -232,7 +239,7 @@ export const tickets = {
 
 export interface Acceptance { id: number; reason: string; until: string; createdAt: string; createdBy: string; revokedAt: string | null; revokedBy: string; state: 'active' | 'expired' | 'revoked'; findings: number; open: number; exploited: number; components: string[]; vulnerabilities: string[] }
 export const acceptances = {
-  list: () => get<Acceptance[]>('acceptances'),
+  list: () => keep('acceptances', get<Acceptance[]>('acceptances')),
   create: (findings: number[], reason: string, until: string) => send<unknown>('POST', 'acceptances', { findings, reason, until }),
   revoke: (id: number) => send<unknown>('POST', `acceptances/${id}/revoke`),
 };
@@ -259,16 +266,23 @@ export const auth = {
   },
 };
 
+export interface RecentQuery { days: number; level: string; open: boolean; first: boolean }
+const recentPath = (q: RecentQuery) => `recent?days=${q.days}${q.level ? '&level=' + q.level : ''}${q.open ? '&open=1' : ''}${q.first ? '&first=1' : ''}`;
+// What the view of recent risks opens with, and the summary counts.
+export const LATELY: RecentQuery = { days: 7, level: 'high', open: true, first: false };
+
 export const api = {
   check: (t: string) => get<Me>('me', t),
   me: () => get<Me>('me'),
   components: () => get<Component[]>('components'),
   findings: (id: number) => get<Finding[]>(`components/${id}/findings`),
-  recent: (q: { days: number; level: string; open: boolean; first: boolean }) => get<RecentRisks>(`recent?days=${q.days}${q.level ? '&level=' + q.level : ''}${q.open ? '&open=1' : ''}${q.first ? '&first=1' : ''}`),
+  recent: (q: RecentQuery) => (q === LATELY ? keep('recent', get<RecentRisks>(recentPath(q))) : get<RecentRisks>(recentPath(q))),
   vulnerabilities,
+  // The first page of the CVEs, and the exploited ones of the summary.
+  opening: (key: 'cves' | 'kev', query: VulnQuery) => keep(key, vulnerabilities(query)),
   affected: (id: string) => get<Finding[]>(`vulnerabilities/${encodeURIComponent(id)}/findings`),
   sources: () => get<Source[]>('sources'),
   feeds: () => get<Feed[]>('feeds'),
   rules: () => get<Rules>('triage'),
-  inventory: () => get<InventoryProduct[]>('inventory'),
+  inventory: () => keep('inventory', get<InventoryProduct[]>('inventory')),
 };

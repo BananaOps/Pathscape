@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Rss, Info, MapPinned, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
-import { acceptances, api, type Acceptance, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
+import { LATELY, acceptances, api, last, type RecentRisks, type Acceptance, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
 import { LV, LEVEL, SEVN, SEVC, SEVI, Err, useSettled, EXPO, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Ransom, Due, ago, date, pl, pct } from './ui';
 import { AcceptanceList, AcceptedTag, Decide, accepted } from './decisions';
 import { TicketList, TicketTag, ticketsOf } from './tickets';
@@ -21,12 +21,12 @@ export function RulesNote({ rules, list }: { rules: Rules | null; list: Componen
 }
 
 export function Summary({ list, tickets, rev, sources, rules, canWrite, canAccept, reload, reloadTickets, open, go, toList, toNew }: { list: Component[]; tickets: Tickets; rev: number; sources: Source[]; rules: Rules | null; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; open: (id: number) => void; go: (v: string) => void; toList: (level: number) => void; toNew: () => void }) {
-  const [kev, setKev] = useState<VulnPage | null>(null), [err, setErr] = useState('');
-  const [fresh, setFresh] = useState<number | null>(null), [risks, setRisks] = useState<Acceptance[]>([]);
+  const [kev, setKev] = useState(() => last<VulnPage>('kev')), [err, setErr] = useState('');
+  const [fresh, setFresh] = useState<number | null>(() => last<RecentRisks>('recent')?.total ?? null), [risks, setRisks] = useState(() => last<Acceptance[]>('acceptances') ?? []);
   useEffect(() => {
     let live = true;
-    api.vulnerabilities({ only: 'kev', limit: 8 }).then((p) => { if (live) { setKev(p); setErr(''); } }, (e: Error) => { if (live) setErr(e.message); });
-    api.recent({ days: 7, level: 'high', open: true, first: false }).then((r) => { if (live) setFresh(r.total); }, () => { if (live) setFresh(null); });
+    api.opening('kev', { only: 'kev', limit: 8 }).then((p) => { if (live) { setKev(p); setErr(''); } }, (e: Error) => { if (live) setErr(e.message); });
+    api.recent(LATELY).then((r) => { if (live) setFresh(r.total); }, () => { if (live) setFresh(null); });
     acceptances.list().then((l) => { if (live) setRisks(l); }, () => { if (live) setRisks([]); });
     return () => { live = false; };
   }, [rev]);
@@ -82,9 +82,23 @@ function SourceIcon({ status }: { status: string | null }) {
   return <span className="tile" style={{ width: 34, height: 34, background: LV[k].bg, color: LV[k].ink }}><I size={18} aria-hidden="true" /></span>;
 }
 
-const ROWS = 100;
+const ROWS = 50;
 type Sort = 'level' | 'name' | 'count' | 'place' | 'due';
-export function List({ list, open, sel }: { list: Component[]; open: (id: number) => void; sel: number | null }) {
+// Kept as drawn while its component is the same: opening one, or loading the
+// fleet again, does not draw the others.
+const Line = memo(function Line({ c, i, on, open }: { c: Component; i: number; on: boolean; open: (id: number) => void }) {
+  return <div role="row" aria-rowindex={i + 2} className={'tr' + (on ? ' on' : '')}>
+    <span role="cell"><button className="nm" onClick={() => open(c.id)}><Tile k={levelOf(c)} c={c} /><span><strong>{c.name}</strong><small>{c.kind}</small></span></button></span>
+    <span role="cell" className="ex">{c.location}</span>
+    <span role="cell"><Pill k={levelOf(c)} /></span>
+    <span role="cell">{levelOf(c) < 3 ? <Due iso={c.deadline} /> : <span className="muted">–</span>}</span>
+    <span role="cell"><Bars c={c} /></span>
+    <span role="cell" className="badges">{c.kev > 0 && <Kev n={c.kev} />}{c.exposure !== 'internal' && <Expo x={c.exposure} />}{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}{c.verified && !c.endOfSupport && !c.kev && c.exposure === 'internal' && <span className="muted">vérifié {ago(c.verifiedAt)}</span>}</span>
+    <span role="cell" className="ex">{c.source}</span>
+  </div>;
+});
+
+export const List = memo(function List({ list, open, sel }: { list: Component[]; open: (id: number) => void; sel: number | null }) {
   const [sort, setSort] = useState<Sort>('level');
   const rows = useMemo(() => [...list].sort((a, b) =>
     sort === 'name' ? a.name.localeCompare(b.name, 'fr') : sort === 'count' ? total(b) - total(a) : sort === 'place' ? a.location.localeCompare(b.location, 'fr') || a.name.localeCompare(b.name, 'fr')
@@ -100,28 +114,20 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
   return <section className="page full">
     <div className="card flush"><div className="tb comps" ref={body} role="table" aria-label="Composants" aria-rowcount={rows.length + 1}>
       <div className="tr th" role="row">{th('name', 'Composant')}{th('place', 'Emplacement')}{th('level', 'Niveau')}{th('due', 'Échéance')}{th('count', 'CVE ouvertes')}<span role="columnheader">État</span><span role="columnheader">Source</span></div>
-      {rows.slice(0, max).map((c, i) => <div key={c.id} role="row" aria-rowindex={i + 2} className={'tr' + (sel === c.id ? ' on' : '')}>
-        <span role="cell"><button className="nm" onClick={() => open(c.id)}><Tile k={levelOf(c)} c={c} /><span><strong>{c.name}</strong><small>{c.kind}</small></span></button></span>
-        <span role="cell" className="ex">{c.location}</span>
-        <span role="cell"><Pill k={levelOf(c)} /></span>
-        <span role="cell">{levelOf(c) < 3 ? <Due iso={c.deadline} /> : <span className="muted">–</span>}</span>
-        <span role="cell"><Bars c={c} /></span>
-        <span role="cell" className="badges">{c.kev > 0 && <Kev n={c.kev} />}{c.exposure !== 'internal' && <Expo x={c.exposure} />}{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}{c.verified && !c.endOfSupport && !c.kev && c.exposure === 'internal' && <span className="muted">vérifié {ago(c.verifiedAt)}</span>}</span>
-        <span role="cell" className="ex">{c.source}</span>
-      </div>)}
+      {rows.slice(0, max).map((c, i) => <Line key={c.id} c={c} i={i} on={sel === c.id} open={open} />)}
     </div>{rows.length > max && <button className="btn sec next" onClick={() => { first.current = max; setMax(max + ROWS); }}>Afficher plus ({rows.length - max})</button>}{!rows.length && <div className="none"><p>Aucun composant ne correspond aux filtres.</p></div>}</div>
   </section>;
-}
+});
 
 const PAGE = 100;
 export function CveView({ all: fleet, rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open, toMap }: { all: Component[]; rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void; toMap: (id: string) => void }) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<'' | 'kev' | 'fixable'>('');
   const asked = useSettled(q.trim());
-  const [page, setPage] = useState<VulnPage | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(() => last<VulnPage>('cves')), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const turn = useRef(0);
   useEffect(() => {
     const t = ++turn.current;
-    api.vulnerabilities({ q: asked, only, limit: PAGE }).then((p) => { if (t === turn.current) { setPage(p); setErr(''); setBusy(false); } }, (e: Error) => { if (t === turn.current) { setErr(e.message); setBusy(false); } });
+    (asked || only ? api.vulnerabilities({ q: asked, only, limit: PAGE }) : api.opening('cves', { limit: PAGE })).then((p) => { if (t === turn.current) { setPage(p); setErr(''); setBusy(false); } }, (e: Error) => { if (t === turn.current) { setErr(e.message); setBusy(false); } });
   }, [asked, only, rev]);
   const all = page?.list ?? [];
   const more = () => {

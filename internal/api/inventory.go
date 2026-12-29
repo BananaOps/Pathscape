@@ -104,6 +104,10 @@ func worse(a, b string) string {
 
 // inventory groups the products in service by product and version.
 func (a *server) inventory(ctx context.Context) ([]InventoryProduct, error) {
+	return remember(ctx, a, "inventory", a.workInventory)
+}
+
+func (a *server) workInventory(ctx context.Context) ([]InventoryProduct, error) {
 	targets, err := a.store.ProductTargets(ctx)
 	if err != nil {
 		return nil, err
