@@ -38,6 +38,8 @@ type Component struct {
 	Deadline *time.Time     `json:"deadline" db:"-"`
 	KEV      int            `json:"kev" db:"-"`
 	Levels   map[string]int `json:"levels" db:"-"`
+	// For each product in the component, the version that closes its CVEs.
+	ProductFixes []ProductFix `json:"productFixes" db:"-"`
 }
 
 const componentsSQL = `
@@ -71,10 +73,12 @@ func (s *Store) Components(ctx context.Context) ([]Component, error) {
 
 // Finding is an open vulnerability of a component.
 type Finding struct {
-	ComponentID   int64      `json:"componentId" db:"component_id"`
-	Component     string     `json:"component" db:"component"`
-	Location      string     `json:"location" db:"location"`
-	Target        string     `json:"target" db:"target"`
+	ComponentID int64  `json:"componentId" db:"component_id"`
+	Component   string `json:"component" db:"component"`
+	Location    string `json:"location" db:"location"`
+	Target      string `json:"target" db:"target"`
+	// Product is set when the target is a product recognized or declared.
+	Product       string     `json:"product,omitempty" db:"product"`
 	Vulnerability string     `json:"vulnerability" db:"vulnerability"`
 	Title         string     `json:"title" db:"title"`
 	Link          string     `json:"link" db:"link"`
@@ -99,7 +103,7 @@ type Finding struct {
 }
 
 const findingsSQL = `
-	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, v.id AS vulnerability, v.title, v.link,
+	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, t.product, v.id AS vulnerability, v.title, v.link,
 		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen,
 		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, t.end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
@@ -227,4 +231,48 @@ func (s *Store) OpenFacts(ctx context.Context) ([]Facts, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Facts])
+}
+
+// ProductTarget is a product running in a component.
+type ProductTarget struct {
+	ComponentID int64  `json:"componentId" db:"component_id"`
+	Component   string `json:"component" db:"component"`
+	Kind        string `json:"kind" db:"kind"`
+	Location    string `json:"location" db:"location"`
+	Source      string `json:"source" db:"source"`
+	Exposure    string `json:"exposure" db:"exposure"`
+	Name        string `json:"name" db:"name"`
+	Version     string `json:"version" db:"version"`
+	Product     string `json:"product" db:"product"`
+	Verified    bool   `json:"verified" db:"verified"`
+}
+
+// ProductTargets lists the products recognized or declared in running
+// components.
+func (s *Store) ProductTargets(ctx context.Context) ([]ProductTarget, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.id AS component_id, c.name AS component, c.kind, c.location, s.name AS source, c.exposure,
+			t.name, t.version, t.product, t.verified
+		FROM targets t JOIN components c ON c.id = t.component_id JOIN sources s ON s.id = c.source_id
+		WHERE t.product <> '' AND t.gone_at IS NULL AND c.gone_at IS NULL
+		ORDER BY t.product, t.version, c.name`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[ProductTarget])
+}
+
+// ProductFindings lists the open findings of products.
+func (s *Store) ProductFindings(ctx context.Context) ([]Finding, error) {
+	return s.findings(ctx, "t.gone_at IS NULL AND t.product <> $1", "")
+}
+
+// ProductFix is, for a product in a component, the version that closes its
+// CVEs.
+type ProductFix struct {
+	Name    string `json:"name"`
+	Product string `json:"product"`
+	Version string `json:"version"`
+	Fix     string `json:"fix"`
+	CVEs    int    `json:"cves"`
+	Unfixed int    `json:"unfixed"`
 }

@@ -95,8 +95,10 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open }: 
             <small>{KINDS[l.kind]} · tracée par {l.createdBy}</small></li>; })}</ul></>}
         <h3>Versions en service</h3>
         <ul className="vers">{[...new Set(c.versions)].map((v) => <li key={v}><code>{v}</code></li>)}</ul>
-        {c.products?.length > 0 && <><h3>Produits reconnus</h3>
-          <ul className="vers prods">{c.products.map((v) => <li key={v}><PackageCheck size={15} aria-hidden="true" />{v}<small>CVE de l’application, depuis la NVD</small></li>)}</ul></>}
+        {c.productFixes?.length > 0 && <><h3>Produits</h3>
+          <ul className="vers prods">{c.productFixes.map((p) => <li key={p.product + p.version}><PackageCheck size={15} aria-hidden="true" /><span>{p.name} <code>{p.version}</code></span>
+            {p.fix ? <span className="fx"><ArrowUpCircle size={15} aria-hidden="true" />passer à <b>{p.fix}</b> ferme {pl(p.cves - p.unfixed, 'CVE', 'CVE')}{p.unfixed ? `, ${p.unfixed} sans correctif` : ''}</span>
+              : p.cves ? <small>{pl(p.cves, 'CVE', 'CVE')}, sans version corrective connue</small> : <small>aucune CVE connue pour cette version</small>}</li>)}</ul></>}
         {findings && withFix.length > 0 && <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" />{pl(withFix.length, 'correctif disponible', 'correctifs disponibles')}, qui {withFix.length > 1 ? 'ferment' : 'ferme'} {pl(withFix.reduce((a, f) => a + f.findings.length, 0), 'faille', 'failles')}.</p>}
         {c.endOfSupport && <p className="nt warn">Le système de base n’est plus supporté : plus aucun correctif ne sortira pour lui.</p>}
       </>}

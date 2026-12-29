@@ -16,7 +16,7 @@ const VIEWS = [
   ['sum', 'Synthèse', LayoutDashboard, 'Synthèse'],
   ['list', 'Composants', Boxes, 'Composants'],
   ['cve', 'CVE', Bug, 'CVE dans le parc'],
-  ['prod', 'Produits', PackageCheck, 'Produits déclarés'],
+  ['prod', 'Produits', PackageCheck, 'Produits'],
   ['src', 'Sources', Plug, 'Sources et connecteurs'],
 ] as const;
 type View = (typeof VIEWS)[number][0];
@@ -144,7 +144,7 @@ function App() {
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
         {comps && view === 'cve' && <CveView vulns={vulns} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
-        {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} />}
+        {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside className="panel" key="p" aria-label="Détail" initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>

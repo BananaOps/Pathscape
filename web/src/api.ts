@@ -9,6 +9,7 @@ export interface Component {
   location: string;
   versions: string[];
   products: string[];
+  productFixes: ProductFix[];
   endOfSupport: boolean;
   lastSeen: string;
   verified: boolean;
@@ -168,6 +169,12 @@ export interface CpeName { part: 'a' | 'o' | 'h'; vendor: string; product: strin
 
 export interface ProductEvent { at: string; subject: string; name: string; action: 'created' | 'updated' | 'confirmed' | 'deleted'; data: { before?: Partial<ProductInput>; after?: Partial<ProductInput> } }
 
+export interface ProductFix { name: string; product: string; version: string; fix: string; cves: number; unfixed: number }
+export interface ProductUse { id: number; name: string; kind: string; location: string; source: string; exposure: Exposure; verified: boolean }
+export interface ProductCVE { id: string; title: string; severity: Severity; score: number | null; fixed: string; kev: boolean; epss: number | null; level: Level; components: number }
+export interface ProductVersion { version: string; fix: string; fixable: number; unfixed: number; level: Level; uses: ProductUse[]; cves: ProductCVE[] }
+export interface InventoryProduct { product: string; name: string; declared: boolean; recognized: boolean; level: Level; components: number; cves: number; versions: ProductVersion[] }
+
 export type LinkKind = 'http' | 'data' | 'queue' | 'admin' | 'other';
 export interface Link { id: number; from: number; to: number; kind: LinkKind; note: string; createdAt: string; createdBy: string; confirmedAt: string; confirmedBy: string }
 
@@ -207,4 +214,5 @@ export const api = {
   sources: () => get<Source[]>('sources'),
   feeds: () => get<Feed[]>('feeds'),
   rules: () => get<Rules>('triage'),
+  inventory: () => get<InventoryProduct[]>('inventory'),
 };

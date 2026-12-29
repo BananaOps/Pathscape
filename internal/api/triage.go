@@ -56,8 +56,16 @@ func (a *server) components(ctx context.Context) ([]store.Component, error) {
 			g.deadline = dl
 		}
 	}
+	fixes, err := a.productFixes(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range list {
 		c, g := &list[i], by[list[i].ID]
+		c.ProductFixes = fixes[c.ID]
+		if c.ProductFixes == nil {
+			c.ProductFixes = []store.ProductFix{}
+		}
 		c.Level, c.Reasons, c.Deadline, c.KEV, c.Levels = g.d.Level.String(), g.d.Reasons, g.deadline, g.kev, g.levels
 		if c.Reasons == nil {
 			c.Reasons = []string{}

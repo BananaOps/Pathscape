@@ -127,7 +127,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 	cache := map[nvd.Product][]nvd.CVE{}
 	for _, p := range list {
 		k := p.Key()
-		t := ingest.Target{Name: k.Vendor + ":" + k.Product, Version: p.Version, EndOfSupport: p.EndOfSupport}
+		t := ingest.Target{Name: k.Vendor + ":" + k.Product, Version: p.Version, EndOfSupport: p.EndOfSupport, Product: k.Part + ":" + k.Vendor + ":" + k.Product}
 		// A declared version counts as scanned while NVD answered for it and
 		// a person confirmed it recently enough.
 		if known[k] && (s.MaxAge <= 0 || now.Sub(p.ConfirmedAt) <= s.MaxAge) {

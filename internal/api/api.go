@@ -63,6 +63,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 		list, err := s.Affected(r.Context(), strings.ToUpper(r.PathValue("id")))
 		return a.decideFindings(list), err
 	}))
+	mux.HandleFunc("GET /api/v1/inventory", a.read(func(r *http.Request) (any, error) { return a.inventory(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/sources", a.read(func(r *http.Request) (any, error) { return s.Sources(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/feeds", a.read(func(r *http.Request) (any, error) { return s.Feeds(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/triage", a.read(func(r *http.Request) (any, error) { return a.rules, nil }))

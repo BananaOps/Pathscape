@@ -220,6 +220,24 @@ func TestRecognizedProducts(t *testing.T) {
 	if len(comps) != 2 {
 		t.Fatalf("components: %+v", comps)
 	}
+	for _, c := range comps {
+		if c.Name == "gateway" && (len(c.ProductFixes) != 1 || c.ProductFixes[0].Fix != "2.2" || c.ProductFixes[0].CVEs != 1 || c.ProductFixes[0].Version != "2.1.0") {
+			t.Errorf("gateway: the version that fixes: %+v", c.ProductFixes)
+		}
+	}
+	// The inventory groups the product by version, with what fixes each.
+	var inv []InventoryProduct
+	e.get("/api/v1/inventory", "reader", &inv)
+	if len(inv) != 1 || inv[0].Name != "Widget" || !inv[0].Recognized || inv[0].Components != 2 || inv[0].CVEs != 2 || len(inv[0].Versions) != 2 {
+		t.Fatalf("inventory: %+v", inv)
+	}
+	v21, v10 := inv[0].Versions[0], inv[0].Versions[1]
+	if v21.Version != "2.1.0" || v21.Fix != "2.2" || len(v21.CVEs) != 1 || len(v21.Uses) != 1 || v21.Uses[0].Name != "gateway" {
+		t.Errorf("2.1.0: %+v", v21)
+	}
+	if v10.Version != "1.0" || v10.Fix != "2.2" || len(v10.CVEs) != 2 || v10.CVEs[0].Fixed == "" || v10.Uses[0].Name != "custom" {
+		t.Errorf("1.0: %+v", v10)
+	}
 	e.want("upgraded", report("acme/widget:v2.2.0", named), 0, 0, 1)
 	e.want("annotation removed", report("acme/widget:v2.2.0", nil), 0, 0, 2)
 	e.want("no tag version", report("acme/widget:latest", nil), 0, 0, 0)

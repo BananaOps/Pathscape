@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { BadgeCheck, Box, History, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
-import { products, type Component, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
-import { LV, levelOf, Pill, Expo, Eol, Bars, ago, date, pl } from './ui';
+import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
+import { api, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
+import { LV, LEVEL, SEVC, SEVN, levelOf, Pill, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
+import { lookOf, type Icon } from './logos';
+
+function Logo({ i, size = 20 }: { i: Icon; size?: number }) {
+  if (typeof i === 'string') return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path fill="currentColor" d={i} /></svg>;
+  const I = i;
+  return <I size={size} aria-hidden="true" />;
+}
 
 const WRITERS = ['ops', 'security', 'admin'];
 const EMPTY: ProductInput = { name: '', part: 'a', vendor: '', product: '', version: '', location: '', exposure: 'unknown', endOfSupport: false, owner: '', notes: '' };
@@ -12,7 +19,78 @@ const ACTION: Record<string, string> = { created: 'Déclaré', updated: 'Modifi�
 // "2160h0m0s" → hours.
 const hours = (d?: string) => (d ? Number(/^(\d+)h/.exec(d)?.[1] ?? 0) : 0);
 
-export function ProductsView({ me, comps, rules, open, reload }: { me: Me; comps: Component[]; rules: Rules | null; open: (id: number) => void; reload: () => void }) {
+export function ProductsView({ me, comps, rules, open, reload, goCve }: { me: Me; comps: Component[]; rules: Rules | null; open: (id: number) => void; reload: () => void; goCve: (id: string) => void }) {
+  const [tab, setTab] = useState<'run' | 'decl'>('run');
+  return <section className="page full">
+    <div className="ptabs" role="tablist">
+      <button role="tab" aria-selected={tab === 'run'} onClick={() => setTab('run')}><Layers size={17} aria-hidden="true" />En service</button>
+      <button role="tab" aria-selected={tab === 'decl'} onClick={() => setTab('decl')}><ClipboardList size={17} aria-hidden="true" />Déclarations</button>
+    </div>
+    {tab === 'run' ? <Inventory open={open} goCve={goCve} /> : <Declarations me={me} comps={comps} rules={rules} open={open} reload={reload} />}
+  </section>;
+}
+
+// The products in service: recognized in images or declared, by version,
+// with their CVEs, the components that run them and the version that fixes.
+function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: string) => void }) {
+  const [inv, setInv] = useState<InventoryProduct[] | null>(null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [openP, setOpenP] = useState<string | null>(null);
+  useEffect(() => { api.inventory().then(setInv, (e: Error) => setErr(e.message)); }, []);
+  const s = q.trim().toLowerCase();
+  const list = (inv ?? []).filter((p) => !s || `${p.name} ${p.product} ${p.versions.map((v) => v.version).join(' ')}`.toLowerCase().includes(s));
+  return <>
+    <div className="ph">
+      <p className="muted">Les produits qui tournent chez vous : reconnus dans les images des clusters, ou déclarés. Pour chaque version : les composants qui la font tourner, ses CVE, et la version qui les corrige.</p>
+      <label className="srch"><Search size={17} aria-hidden="true" /><input type="search" placeholder="Produit ou version" aria-label="Chercher un produit" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+    </div>
+    {err && <p className="err">{err}</p>}
+    {!inv && !err && <p className="muted">Chargement…</p>}
+    {inv && !list.length && <div className="card none"><p>{inv.length ? 'Aucun produit ne correspond.' : 'Aucun produit reconnu ni déclaré pour l’instant.'}</p></div>}
+    <div className="inv">{list.map((p) => {
+      const k = LEVEL[p.level] ?? 4, look = lookOf({ name: p.name, kind: p.recognized ? 'Deployment' : 'Product', versions: [p.product], products: [p.name] }), on = openP === p.product;
+      const worst = p.versions.find((v) => v.cves.length) ?? p.versions[0];
+      return <div key={p.product} className={'card ip' + (on ? ' on' : '')}>
+        <button className="iph" aria-expanded={on} onClick={() => setOpenP(on ? null : p.product)}>
+          <span className="tile" style={{ width: 42, height: 42, background: LV[k].c, color: LV[k].t }}><Logo i={look.icon} size={22} /></span>
+          <span className="ipn"><strong>{p.name}</strong><small>{p.product.split(':').slice(1).join(':')}{p.recognized ? ' · reconnu dans les images' : ''}{p.declared ? ' · déclaré' : ''}</small></span>
+          <span className="ipv">{p.versions.slice(0, 4).map((v) => <code key={v.version} className={v.cves.length ? 'bad' : ''}>{v.version}</code>)}{p.versions.length > 4 && <small>+{p.versions.length - 4}</small>}</span>
+          <span className="ipc"><b>{p.components}</b><small>{p.components > 1 ? 'composants' : 'composant'}</small></span>
+          <span className="ipc"><b>{p.cves}</b><small>CVE</small></span>
+          <span>{p.cves ? <Pill k={k} /> : <span className="tag ok"><BadgeCheck size={14} aria-hidden="true" />À jour</span>}</span>
+          <span className="ipf">{worst && worst.fix ? <><ArrowUpCircle size={16} aria-hidden="true" />{worst.version} → <b>{worst.fix}</b></> : worst && worst.unfixed ? <span className="muted">sans correctif</span> : null}</span>
+          <ChevronDown size={18} aria-hidden="true" className="chev" />
+        </button>
+        {on && <div className="ipd">{p.versions.map((v) => <Version key={v.version} v={v} open={open} goCve={goCve} />)}</div>}
+      </div>;
+    })}</div>
+  </>;
+}
+
+function Version({ v, open, goCve }: { v: ProductVersion; open: (id: number) => void; goCve: (id: string) => void }) {
+  const [all, setAll] = useState(false);
+  const cves = all ? v.cves : v.cves.slice(0, 12);
+  return <div className="ver">
+    <h3><code>{v.version}</code><span className="muted">{pl(v.uses.length, 'composant', 'composants')} · {pl(v.cves.length, 'CVE', 'CVE')}</span></h3>
+    {v.fix ? <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" /><span>Passer à <b>{v.fix}</b> ferme {pl(v.fixable, 'CVE', 'CVE')}{v.unfixed ? `, ${pl(v.unfixed, 'reste', 'restent')} sans correctif` : ''}.</span></p>
+      : v.cves.length ? <p className="nt warn">Aucune version corrective connue pour ces CVE.</p> : <p className="nt ok">Aucune CVE connue pour cette version.</p>}
+    <div className="uses">{v.uses.map((u) => <button key={u.id + u.source} onClick={() => open(u.id)} title={`${u.source} · ${u.location}`}><Box size={14} aria-hidden="true" />{u.name}<small>{u.location}{u.location ? ' · ' : ''}{u.source}</small>{u.exposure === 'exposed' && <Globe size={13} aria-label="exposé à Internet" />}</button>)}</div>
+    {v.cves.length > 0 && <div className="tb cves">
+      <div className="tr th"><span>CVE</span><span>Niveau</span><span>Sévérité</span><span>Exploitation</span><span>Corrigée en</span></div>
+      {cves.map((c) => <div key={c.id} className="tr">
+        <button className="nm" onClick={() => goCve(c.id)}><span><strong>{c.id}</strong><small>{c.title}</small></span></button>
+        <span><Pill k={LEVEL[c.level] ?? 4} /></span>
+        <span style={{ color: SEVC[c.severity] }}>{SEVN[c.severity]}{c.score != null ? ` · ${c.score}` : ''}</span>
+        <span>{c.kev ? <Kev /> : <span className="muted">EPSS {pct(c.epss)}</span>}</span>
+        <span>{c.fixed ? <code>{c.fixed}</code> : <span className="muted">aucun correctif</span>}</span>
+      </div>)}
+    </div>}
+    {v.cves.length > 12 && <button className="lnk" onClick={() => setAll(!all)}>{all ? 'Réduire' : `Voir les ${v.cves.length} CVE`}</button>}
+  </div>;
+}
+
+function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Component[]; rules: Rules | null; open: (id: number) => void; reload: () => void }) {
   const [list, setList] = useState<Product[] | null>(null);
   const [err, setErr] = useState('');
   const [edit, setEdit] = useState<Product | 'new' | null>(null);
@@ -29,7 +107,7 @@ export function ProductsView({ me, comps, rules, open, reload }: { me: Me; comps
   const act = async (f: () => Promise<unknown>) => { try { await f(); after(); } catch (e) { setErr((e as Error).message); } };
   const byId = new Map(comps.map((c) => [c.id, c]));
 
-  return <section className="page full">
+  return <>
     <div className="ph">
       <p className="muted">Ce qu’aucun scanner ne voit : équipements, pare-feu, bases managées, logiciels d’éditeur. Les CVE viennent de la NVD, pour la version déclarée.{maxAge > 0 && ` Une version non confirmée depuis ${Math.round(maxAge / 24)} jours redevient « non vérifiée ».`}</p>
       {can && <button className="btn" onClick={() => setEdit('new')}><Plus size={18} aria-hidden="true" />Déclarer un produit</button>}
@@ -64,7 +142,7 @@ export function ProductsView({ me, comps, rules, open, reload }: { me: Me; comps
       {edit && <Form key="f" init={edit === 'new' ? null : edit} close={() => setEdit(null)} saved={() => { setEdit(null); after(); }} />}
       {hist && <Histo key="h" p={hist} close={() => setHist(null)} />}
     </AnimatePresence>
-  </section>;
+  </>;
 }
 
 function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
