@@ -36,6 +36,12 @@ func setup(t *testing.T) *env { t.Helper(); return setupWith(t, auth.Config{}) }
 
 func setupWith(t *testing.T, cfg auth.Config) *env {
 	t.Helper()
+	return setupFull(t, cfg, nil)
+}
+
+// setupFull also gives the server a products service, made from its store.
+func setupFull(t *testing.T, cfg auth.Config, mk func(*store.Store) Products) *env {
+	t.Helper()
 	url := os.Getenv("PATCHSCAPE_TEST_DATABASE_URL")
 	if url == "" {
 		if os.Getenv("CI") != "" {
@@ -77,7 +83,11 @@ func setupWith(t *testing.T, cfg auth.Config) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = New(s, log, au, triage.Default(), nil)
+	var prod Products
+	if mk != nil {
+		prod = mk(s)
+	}
+	h = New(s, log, au, triage.Default(), prod)
 	t.Cleanup(srv.Close)
 	return &env{t, srv.URL, token, db, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }

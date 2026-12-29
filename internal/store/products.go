@@ -296,3 +296,27 @@ func (s *Store) WithProductLock(ctx context.Context, f func() error) (bool, erro
 	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(7265419)`)
 	return true, f()
 }
+
+// SeeProducts records that running components hold these products.
+func (s *Store) SeeProducts(ctx context.Context, ps []nvd.Product, at time.Time) error {
+	for _, p := range ps {
+		if _, err := s.pool.Exec(ctx, `INSERT INTO recognized_products (part, vendor, product, last_seen) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (part, vendor, product) DO UPDATE SET last_seen = greatest(recognized_products.last_seen, $4)`,
+			p.Part, p.Vendor, p.Product, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RecognizedProducts returns the products seen running since a time.
+func (s *Store) RecognizedProducts(ctx context.Context, since time.Time) ([]nvd.Product, error) {
+	rows, err := s.pool.Query(ctx, `SELECT part, vendor, product FROM recognized_products WHERE last_seen >= $1 ORDER BY 1, 2, 3`, since)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (nvd.Product, error) {
+		var p nvd.Product
+		return p, r.Scan(&p.Part, &p.Vendor, &p.Product)
+	})
+}

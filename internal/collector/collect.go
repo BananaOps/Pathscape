@@ -169,6 +169,7 @@ func Collect(ctx context.Context, k *Kube, opt Options) (*ingest.Report, error) 
 		return nil, err
 	}
 	var running []podRef
+	named := map[ref]string{}
 	for _, p := range pods {
 		self := ref{p.Metadata.Namespace, "Pod", p.Metadata.Name}
 		root := self
@@ -184,6 +185,9 @@ func Collect(ctx context.Context, k *Kube, opt Options) (*ingest.Report, error) 
 		}
 		if p.Status.Phase != "Succeeded" && p.Status.Phase != "Failed" {
 			running = append(running, podRef{p.Metadata.Labels, root})
+			if v := p.Metadata.Annotations[ProductsAnnotation]; v != "" {
+				named[root] = v
+			}
 		}
 		if known[root] || p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
 			continue
@@ -213,6 +217,7 @@ func Collect(ctx context.Context, k *Kube, opt Options) (*ingest.Report, error) 
 			Key: it.namespace + "/" + it.kind + "/" + it.name, Name: it.name, Kind: it.kind, Location: it.namespace,
 		}
 		c.Exposure, c.ExposedBy = exposure(it.ref)
+		c.Products = ParseProducts(named[it.ref])
 		for _, ct := range append(append([]container{}, it.pod.InitContainers...), it.pod.Containers...) {
 			t := ingest.Target{Name: ct.Name, Version: ct.Image}
 			var best *vulnReport
@@ -233,6 +238,23 @@ func Collect(ctx context.Context, k *Kube, opt Options) (*ingest.Report, error) 
 	sort.Slice(r.Components, func(i, j int) bool { return r.Components[i].Key < r.Components[j].Key })
 	r.FinishedAt = time.Now().UTC()
 	return r, nil
+}
+
+// ProductsAnnotation names, on a pod, the products its custom image runs:
+// "vendor:product=version", separated by commas.
+const ProductsAnnotation = "patchscape.io/products"
+
+// ParseProducts reads the value of ProductsAnnotation. The server checks
+// the names.
+func ParseProducts(v string) []ingest.ProductRef {
+	var out []ingest.ProductRef
+	for _, f := range strings.Split(v, ",") {
+		name, version, ok := strings.Cut(strings.TrimSpace(f), "=")
+		if ok && name != "" && version != "" {
+			out = append(out, ingest.ProductRef{Product: strings.TrimSpace(name), Version: strings.TrimSpace(version)})
+		}
+	}
+	return out
 }
 
 func fill(t *ingest.Target, v *vulnReport) {

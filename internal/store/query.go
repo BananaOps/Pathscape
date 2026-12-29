@@ -9,14 +9,16 @@ import (
 
 // Component is a row of the list of components.
 type Component struct {
-	ID           int64     `json:"id" db:"id"`
-	Source       string    `json:"source" db:"source"`
-	Name         string    `json:"name" db:"name"`
-	Kind         string    `json:"kind" db:"kind"`
-	Location     string    `json:"location" db:"location"`
-	Exposure     string    `json:"exposure" db:"exposure"`
-	ExposedBy    []string  `json:"exposedBy" db:"exposed_by"`
-	Versions     []string  `json:"versions" db:"versions"`
+	ID        int64    `json:"id" db:"id"`
+	Source    string   `json:"source" db:"source"`
+	Name      string   `json:"name" db:"name"`
+	Kind      string   `json:"kind" db:"kind"`
+	Location  string   `json:"location" db:"location"`
+	Exposure  string   `json:"exposure" db:"exposure"`
+	ExposedBy []string `json:"exposedBy" db:"exposed_by"`
+	Versions  []string `json:"versions" db:"versions"`
+	// Products recognized in the component, as "name version".
+	Products     []string  `json:"products" db:"products"`
 	EndOfSupport bool      `json:"endOfSupport" db:"end_of_support"`
 	LastSeen     time.Time `json:"lastSeen" db:"last_seen"`
 	// Verified is false if any part of the component has not been scanned in
@@ -38,7 +40,8 @@ type Component struct {
 
 const componentsSQL = `
 	SELECT c.id, s.name AS source, c.name, c.kind, c.location, c.exposure, c.exposed_by, c.last_seen,
-		coalesce((SELECT array_agg(t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), '{}') AS versions,
+		coalesce((SELECT array_agg(t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL AND t.product = ''), '{}') AS versions,
+		coalesce((SELECT array_agg(t.name || ' ' || t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL AND t.product <> ''), '{}') AS products,
 		coalesce((SELECT bool_or(t.end_of_support) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS end_of_support,
 		coalesce((SELECT bool_and(t.verified) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS verified,
 		(SELECT CASE WHEN bool_and(t.verified_at IS NOT NULL) THEN min(t.verified_at) END FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL) AS verified_at,

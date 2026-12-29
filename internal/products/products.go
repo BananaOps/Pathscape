@@ -19,6 +19,9 @@ import (
 const (
 	fresh     = 20 * time.Hour       // asked again after this
 	changeMax = 110 * 24 * time.Hour // beyond, NVD refuses a change query: ask for all
+	// A recognized product counts as verified while its CVEs are this recent,
+	// and is still looked up this long after a component last ran it.
+	recognizedMaxAge = 7 * 24 * time.Hour
 )
 
 // Service refreshes the declared products.
@@ -29,7 +32,9 @@ type Service struct {
 	// MaxAge is how long a declaration stays verified after a person
 	// confirmed it. Zero: forever.
 	MaxAge time.Duration
-	kick   chan struct{}
+	// Catalogue recognizes products in images. Nil: none.
+	Catalogue *Catalogue
+	kick      chan struct{}
 }
 
 // New returns a service.
@@ -74,9 +79,16 @@ func (s *Service) Refresh(ctx context.Context) error {
 		return err
 	}
 	now := time.Now().UTC()
-	known := map[nvd.Product]bool{}
+	seen, err := s.Store.RecognizedProducts(ctx, now.Add(-recognizedMaxAge))
+	if err != nil {
+		return err
+	}
+	keys := seen
 	for _, p := range list {
-		k := p.Key()
+		keys = append(keys, p.Key())
+	}
+	known := map[nvd.Product]bool{}
+	for _, k := range keys {
 		if _, done := known[k]; done {
 			continue
 		}
@@ -129,7 +141,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 			at := p.ConfirmedAt
 			t.Scanned, t.ScannedAt = true, &at
 			for _, c := range cves {
-				if hit, fixed := nvd.Affects(c.Config, k, p.Version); hit {
+				if hit, fixed := nvd.Affects(c.Config, k, p.Version, ""); hit {
 					t.Findings = append(t.Findings, ingest.Finding{
 						Vulnerability: c.ID, Package: k.Product, Installed: p.Version, Fixed: fixed,
 						Severity: c.Severity, Score: c.Score, Title: c.Title, Link: "https://nvd.nist.gov/vuln/detail/" + c.ID,

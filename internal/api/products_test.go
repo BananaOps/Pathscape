@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bananaops/patchscape/internal/auth"
+	"github.com/bananaops/patchscape/internal/ingest"
 	"github.com/bananaops/patchscape/internal/nvd"
 	"github.com/bananaops/patchscape/internal/products"
 	"github.com/bananaops/patchscape/internal/store"
@@ -178,3 +180,47 @@ func TestDeclaredProducts(t *testing.T) {
 }
 
 func total(c store.Component) int { return c.Critical + c.High + c.Medium + c.Low + c.Unknown }
+
+// Products recognized in images, or named by a component, get the CVEs of
+// their version, and lose them like any other finding.
+func TestRecognizedProducts(t *testing.T) {
+	path := t.TempDir() + "/catalogue.json"
+	if err := os.WriteFile(path, []byte(`{"products":[{"name":"Widget","images":["acme/widget"],"cpe":["acme:widget"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	var svc *products.Service
+	e := setupFull(t, auth.Config{}, func(s *store.Store) Products {
+		cat, err := products.LoadCatalogue(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc = products.New(s, fakeNVD(t, &calls), slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+		svc.Catalogue = cat
+		return svc
+	})
+	report := func(image string, named []ingest.ProductRef) ingest.Report {
+		return ingest.Report{Status: ingest.Success, Components: []ingest.Component{
+			{Key: "a/Deployment/gateway", Name: "gateway", Kind: "Deployment", Targets: []ingest.Target{{Name: "app", Version: image, Scanned: true}}},
+			{Key: "a/Deployment/custom", Name: "custom", Kind: "Deployment", Products: named, Targets: []ingest.Target{{Name: "app", Version: "registry.example.com/team/custom:1", Scanned: true}}},
+		}}
+	}
+	named := []ingest.ProductRef{{Product: "acme:widget", Version: "1.0"}}
+	// CVEs never fetched: nothing to say yet.
+	e.want("recognized, not fetched", report("registry.example.com/acme/widget:2.1.0-debian-12", named), 0, 0, 0)
+	if err := svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("NVD calls: %d", calls)
+	}
+	e.want("recognized", report("registry.example.com/acme/widget:2.1.0-debian-12", named), 3, 0, 0)
+	var comps []store.Component
+	e.get("/api/v1/components", "reader", &comps)
+	if len(comps) != 2 {
+		t.Fatalf("components: %+v", comps)
+	}
+	e.want("upgraded", report("acme/widget:v2.2.0", named), 0, 0, 1)
+	e.want("annotation removed", report("acme/widget:v2.2.0", nil), 0, 0, 2)
+	e.want("no tag version", report("acme/widget:latest", nil), 0, 0, 0)
+}

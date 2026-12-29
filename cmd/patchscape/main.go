@@ -52,6 +52,8 @@ Environment:
   PATCHSCAPE_TRIAGE_RULES   file of triage rules, built-in defaults if unset (serve)
   PATCHSCAPE_FEEDS          "off" to never download the public feeds nor ask NVD (serve)
   PATCHSCAPE_NVD_API_KEY    NVD API key, optional: raises its rate limit (serve)
+  PATCHSCAPE_CATALOGUE      file of products recognized in images, before the built-in ones (serve)
+  PATCHSCAPE_RECOGNIZE      off: recognize no product in images (serve)
   PATCHSCAPE_NVD_CVE_URL, PATCHSCAPE_NVD_CPE_URL
                             addresses of the NVD API, to use a mirror (serve)
   PATCHSCAPE_KEV_URL        address of the KEV catalogue, to use a mirror (serve, feeds)
@@ -146,6 +148,11 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		go feedLoop(ctx, s, log)
 		client := &nvd.Client{APIKey: os.Getenv("PATCHSCAPE_NVD_API_KEY"), CVEURL: os.Getenv("PATCHSCAPE_NVD_CVE_URL"), CPEURL: os.Getenv("PATCHSCAPE_NVD_CPE_URL")}
 		prod = products.New(s, client, log, rules.DeclarationMaxAge())
+		if os.Getenv("PATCHSCAPE_RECOGNIZE") != "off" {
+			if prod.Catalogue, err = products.LoadCatalogue(os.Getenv("PATCHSCAPE_CATALOGUE")); err != nil {
+				return err
+			}
+		}
 		go prod.Run(ctx)
 	}
 	addr := os.Getenv("PATCHSCAPE_LISTEN")

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe } from 'lucide-react';
+import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck } from 'lucide-react';
 import { api, type Component, type Finding } from './api';
 import { LV, LEVEL, REASON, SEVC, EXPO, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total } from './ui';
 
@@ -85,10 +85,12 @@ export function Panel({ c, close, goCve }: { c: Component; close: () => void; go
           <dt><Clock size={16} aria-hidden="true" />Vérifié</dt><dd>{c.verified ? ago(c.verifiedAt) : 'non : la version en service n’a pas été scannée'}</dd>
           <dt><Bug size={16} aria-hidden="true" />Failles ouvertes</dt><dd>{n ? pl(n, 'CVE', 'CVE') : c.verified ? 'aucune' : 'inconnu'}</dd>
         </dl>
-        {c.exposedBy.length > 0 && <><h3>{c.exposure === 'exposed' ? 'Chemins depuis Internet' : 'Pourquoi l’exposition est inconnue'}</h3>
+        {c.exposedBy.length > 0 && <><h3>{c.exposure === 'exposed' ? 'Chemins depuis Internet' : c.exposure === 'internal' ? 'Accès, tous internes' : 'Pourquoi l’exposition est inconnue'}</h3>
           <ul className="vers via">{c.exposedBy.map((v) => <li key={v}>{v}</li>)}</ul></>}
         <h3>Versions en service</h3>
-        <ul className="vers">{c.versions.map((v) => <li key={v}><code>{v}</code></li>)}</ul>
+        <ul className="vers">{[...new Set(c.versions)].map((v) => <li key={v}><code>{v}</code></li>)}</ul>
+        {c.products?.length > 0 && <><h3>Produits reconnus</h3>
+          <ul className="vers prods">{c.products.map((v) => <li key={v}><PackageCheck size={15} aria-hidden="true" />{v}<small>CVE de l’application, depuis la NVD</small></li>)}</ul></>}
         {findings && withFix.length > 0 && <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" />{pl(withFix.length, 'correctif disponible', 'correctifs disponibles')}, qui {withFix.length > 1 ? 'ferment' : 'ferme'} {pl(withFix.reduce((a, f) => a + f.findings.length, 0), 'faille', 'failles')}.</p>}
         {c.endOfSupport && <p className="nt warn">Le système de base n’est plus supporté : plus aucun correctif ne sortira pour lui.</p>}
       </>}

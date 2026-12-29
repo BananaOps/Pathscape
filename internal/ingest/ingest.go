@@ -42,7 +42,17 @@ type Component struct {
 	// none, and empty or "unknown" otherwise. ExposedBy gives the evidence.
 	Exposure  string   `json:"exposure,omitempty"`
 	ExposedBy []string `json:"exposedBy,omitempty"`
-	Targets   []Target `json:"targets"`
+	// Products that run in the component and that no image name reveals,
+	// such as a custom image built on a known product.
+	Products []ProductRef `json:"products,omitempty"`
+	Targets  []Target     `json:"targets"`
+}
+
+// ProductRef names a product of the NVD dictionary, as "vendor:product" or
+// "part:vendor:product", and its version.
+type ProductRef struct {
+	Product string `json:"product"`
+	Version string `json:"version"`
 }
 
 // Values of Component.Exposure.
@@ -62,7 +72,10 @@ type Target struct {
 	ScannedAt    *time.Time `json:"scannedAt,omitempty"`
 	OS           string     `json:"os,omitempty"`
 	EndOfSupport bool       `json:"endOfSupport,omitempty"`
-	Findings     []Finding  `json:"findings,omitempty"`
+	// Product is set by the server on the targets it adds for a recognized
+	// product, as "part:vendor:product". Connectors leave it empty.
+	Product  string    `json:"product,omitempty"`
+	Findings []Finding `json:"findings,omitempty"`
 }
 
 // Finding is one vulnerability seen in one package of a target.

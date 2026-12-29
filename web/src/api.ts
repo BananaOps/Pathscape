@@ -8,6 +8,7 @@ export interface Component {
   kind: string;
   location: string;
   versions: string[];
+  products: string[];
   endOfSupport: boolean;
   lastSeen: string;
   verified: boolean;

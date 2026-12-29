@@ -1,6 +1,7 @@
 # Keeps only what the collector reads from a Kubernetes list. Environment
 # variables, volumes and annotations are dropped: they may hold secrets. Pod
-# labels stay, since Services select pods by them.
+# labels stay, since Services select pods by them, and so does the
+# patchscape.io/products annotation of a pod.
 def containers: [.[]? | {name, image}];
 def podspec: {containers: (.containers | containers), initContainers: (.initContainers | containers)};
 {
@@ -12,6 +13,7 @@ def podspec: {containers: (.containers | containers), initContainers: (.initCont
       name: .metadata.name,
       namespace: .metadata.namespace,
       labels: (if .kind == "Pod" then .metadata.labels else null end),
+      annotations: (if .kind == "Pod" and .metadata.annotations["patchscape.io/products"] then {"patchscape.io/products": .metadata.annotations["patchscape.io/products"]} else null end),
       ownerReferences: [.metadata.ownerReferences[]? | {kind, name, controller}]
     },
     spec: (

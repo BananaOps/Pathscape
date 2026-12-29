@@ -74,7 +74,7 @@ func (s *Store) ingest(ctx context.Context, source int64, r *ingest.Report, allo
 func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *Result) error {
 	if _, err := tx.Exec(ctx, `
 		CREATE TEMP TABLE in_components (key text, name text, kind text, location text, exposure text, exposed_by text[]) ON COMMIT DROP;
-		CREATE TEMP TABLE in_targets (key text, name text, version text, scanned boolean, scanned_at timestamptz, os text, eos boolean) ON COMMIT DROP;
+		CREATE TEMP TABLE in_targets (key text, name text, version text, scanned boolean, scanned_at timestamptz, os text, eos boolean, product text) ON COMMIT DROP;
 		CREATE TEMP TABLE in_findings (key text, target text, vulnerability text, package text, installed text, fixed text, severity text, score double precision, title text, link text) ON COMMIT DROP;
 	`); err != nil {
 		return err
@@ -91,7 +91,7 @@ func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *
 			if at == nil {
 				at = &r.FinishedAt
 			}
-			targets = append(targets, []any{c.Key, t.Name, t.Version, t.Scanned, at, t.OS, t.EndOfSupport})
+			targets = append(targets, []any{c.Key, t.Name, t.Version, t.Scanned, at, t.OS, t.EndOfSupport, t.Product})
 			for _, f := range t.Findings {
 				findings = append(findings, []any{c.Key, t.Name, f.Vulnerability, f.Package, f.Installed, f.Fixed, f.Severity, f.Score, f.Title, f.Link})
 			}
@@ -103,7 +103,7 @@ func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *
 		rows    [][]any
 	}{
 		{"in_components", []string{"key", "name", "kind", "location", "exposure", "exposed_by"}, components},
-		{"in_targets", []string{"key", "name", "version", "scanned", "scanned_at", "os", "eos"}, targets},
+		{"in_targets", []string{"key", "name", "version", "scanned", "scanned_at", "os", "eos", "product"}, targets},
 		{"in_findings", []string{"key", "target", "vulnerability", "package", "installed", "fixed", "severity", "score", "title", "link"}, findings},
 	} {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{in.table}, in.columns, pgx.CopyFromRows(in.rows)); err != nil {
@@ -124,10 +124,10 @@ func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *
 				last_seen = excluded.last_seen, gone_at = NULL`, []any{source, at}, nil},
 		// A target keeps its last verification date, but loses its verified
 		// state as soon as the running version has not been scanned.
-		{`INSERT INTO targets (component_id, name, version, os, end_of_support, verified, verified_at)
-			SELECT c.id, t.name, t.version, t.os, t.eos, t.scanned, CASE WHEN t.scanned THEN t.scanned_at END
+		{`INSERT INTO targets (component_id, name, version, os, end_of_support, verified, verified_at, product)
+			SELECT c.id, t.name, t.version, t.os, t.eos, t.scanned, CASE WHEN t.scanned THEN t.scanned_at END, t.product
 			FROM in_targets t JOIN components c ON c.source_id = $1 AND c.key = t.key
-			ON CONFLICT (component_id, name) DO UPDATE SET version = excluded.version, gone_at = NULL,
+			ON CONFLICT (component_id, name) DO UPDATE SET version = excluded.version, gone_at = NULL, product = excluded.product,
 				verified = excluded.verified,
 				verified_at = coalesce(excluded.verified_at, targets.verified_at),
 				os = CASE WHEN excluded.verified THEN excluded.os ELSE targets.os END,

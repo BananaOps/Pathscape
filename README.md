@@ -78,6 +78,8 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 
 What no scanner sees, such as firewalls, VPN gateways, managed databases or vendor software, is declared in the "Produits" view: product name from the NVD dictionary, version in service, location, exposure. Patchscape fetches the CVEs of the product from NVD every day and keeps those that affect the declared version. A new version closes what no longer applies. A declaration nobody confirmed for 90 days (`confirmDeclarations` in the triage rules) becomes "not verified". How it works and its limits: [docs/integrations.md](docs/integrations.md#declared-products-and-nvd).
 
+Products that run in the clusters need no declaration: the server recognizes Jenkins, Nexus, Grafana, Loki, Tempo, Keycloak, RabbitMQ, Traefik, PostgreSQL, Redis, MongoDB and others from their image, and adds the CVEs of the application itself, which Trivy rarely sees. Add your own with `server.catalogue`, or name what a custom image runs with the pod annotation `patchscape.io/products: "vendor:product=version"`.
+
 ## Known limits
 
 - Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.

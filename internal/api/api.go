@@ -159,6 +159,13 @@ func (a *server) report(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if a.products != nil {
+		if err := a.products.Recognize(r.Context(), &report); err != nil {
+			a.log.Error("recognize products", "source", source, "error", err)
+			fail(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
 	res, err := a.store.Ingest(r.Context(), source, &report)
 	switch {
 	case errors.Is(err, store.ErrStale):

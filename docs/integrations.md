@@ -122,7 +122,16 @@ What no scanner sees: appliances, firewalls, VPN gateways, managed databases, ve
 9. **Test data.** `internal/api` serves a fake NVD with neutral products (`acme:widget`).
 10. **Upkeep.** The NVD API changes rarely and announces it. The risk is in the data: missing or wrong CPE configurations.
 
-How a CVE matches a declared version: any vulnerable CPE criterion of the same vendor and product whose version equals the declared one, or whose range contains it. A criterion whose version is `-` (not applicable) matches hardware only: for software it is mostly a distribution package, and matched every version of PostgreSQL in a trial. Platform conditions (an application "running on" an OS) are ignored, so a match may be too wide but never too narrow. The fixed version is `versionEndExcluding` when NVD gives it. Versions compare by numbers and words: `7.2.10` is after `7.2.9`, `2.0` after `2.0rc1`.
+How a CVE matches a declared version: any vulnerable CPE criterion of the same vendor and product whose version equals the declared one, or whose range contains it. A criterion whose version is `-` (not applicable) matches hardware only: for software it is mostly a distribution package, and matched every version of PostgreSQL in a trial. Platform conditions (an application "running on" an OS) are ignored, so a match may be too wide but never too narrow; for that reason a criterion that covers every version counts only when it stands alone, not when it holds only on one platform or in one distribution (`target_sw`). A product with editions, such as Jenkins LTS and weekly, matches only the criteria of its edition.
+
+### Products recognized in images
+
+Most infrastructure stacks run in the clusters, so their version is already known: it is the tag of their image. Trivy reports the packages of the image, rarely the CVEs of the application itself (a flaw of Grafana or Jenkins). On each report, the server recognizes known products from image names with a catalogue, and adds to the component one target per product, with the CVEs NVD gives for the tag's version.
+
+- **Catalogue.** `internal/products/catalogue.json`: image repositories, registry left out, mapped to a CPE vendor and product. Each name was checked against NVD. `PATCHSCAPE_CATALOGUE` points to a file whose entries come first; `PATCHSCAPE_RECOGNIZE=off` turns it off. An image without a version in its tag (`latest`) is not recognized.
+- **Custom images.** A pod annotation names what its image runs: `patchscape.io/products: "redhat:keycloak=26.1.0"`. The collector sends it with the component.
+- **Evidence.** The version comes from the running image, the CVEs from NVD. The target is verified while its CVEs are less than 7 days old. A product recognized for the first time is looked up within minutes, and its CVEs show from the next report on.
+- **Limits.** Distributions that backport fixes, such as EKS builds of CoreDNS or Bitnami images, keep the upstream version in their tag: their findings may already be fixed. Products without a CPE in NVD (VictoriaMetrics, Karpenter, Actions Runner Controller in a trial) are not followed this way: Trivy and their Go modules remain the only source. The fixed version is `versionEndExcluding` when NVD gives it. Versions compare by numbers and words: `7.2.10` is after `7.2.9`, `2.0` after `2.0rc1`.
 
 ## CISA KEV
 

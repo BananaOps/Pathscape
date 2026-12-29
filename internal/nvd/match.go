@@ -23,7 +23,10 @@ type config struct {
 // Affects tells if a CVE affects a version of a product, and the first
 // version that fixes it when NVD gives one. Platform conditions are ignored:
 // the answer may be too wide, never too narrow.
-func Affects(configurations json.RawMessage, p Product, version string) (bool, string) {
+//
+// edition, when set, must equal the software edition of a criterion that
+// names one: Jenkins "lts" against weekly releases "-".
+func Affects(configurations json.RawMessage, p Product, version, edition string) (bool, string) {
 	var cs []config
 	if json.Unmarshal(configurations, &cs) != nil {
 		return false, ""
@@ -39,6 +42,9 @@ func Affects(configurations json.RawMessage, p Product, version string) (bool, s
 				if !m.Vulnerable || len(f) < 6 || f[2] != p.Part || !strings.EqualFold(f[3], p.Vendor) || !strings.EqualFold(f[4], p.Product) {
 					continue
 				}
+				if edition != "" && len(f) > 9 && f[9] != "*" && !strings.EqualFold(unescape(f[9]), edition) {
+					continue
+				}
 				v := unescape(f[5])
 				// "-" means no version applies: usual for hardware, noise
 				// elsewhere (often a distribution package).
@@ -52,6 +58,13 @@ func Affects(configurations json.RawMessage, p Product, version string) (bool, s
 					if Compare(version, v) == 0 {
 						hit = true
 					}
+					continue
+				}
+				// Every version, but only on some platform or in some
+				// distribution: the platform condition is ignored, so this
+				// would match any declared version.
+				open := m.VersionStartIncluding == "" && m.VersionStartExcluding == "" && m.VersionEndIncluding == "" && m.VersionEndExcluding == ""
+				if open && (len(c.Nodes) > 1 || (len(f) > 10 && f[10] != "*" && f[10] != "-")) {
 					continue
 				}
 				if (m.VersionStartIncluding != "" && Compare(version, m.VersionStartIncluding) < 0) ||

@@ -70,25 +70,34 @@ spec:
             - name: PATCHSCAPE_TRIAGE_RULES
               value: /etc/patchscape/triage.json
             {{- end }}
+            {{- if .Values.server.catalogue }}
+            - name: PATCHSCAPE_CATALOGUE
+              value: /etc/patchscape/catalogue.json
+            {{- end }}
           ports: [{ name: http, containerPort: 8080 }]
           livenessProbe: { httpGet: { path: /healthz, port: http } }
           readinessProbe: { httpGet: { path: /readyz, port: http } }
           resources: {{- toYaml .Values.server.resources | nindent 12 }}
-          {{- if .Values.server.triageRules }}
+          {{- if or .Values.server.triageRules .Values.server.catalogue }}
           volumeMounts: [{ name: rules, mountPath: /etc/patchscape, readOnly: true }]
       volumes:
         - name: rules
           configMap: { name: {{ include "patchscape.name" . }}-triage }
           {{- end }}
 ---
-{{- if .Values.server.triageRules }}
+{{- if or .Values.server.triageRules .Values.server.catalogue }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ include "patchscape.name" . }}-triage
   labels: {{- include "patchscape.labels" . | nindent 4 }}
 data:
-  triage.json: {{ toJson .Values.server.triageRules | quote }}
+  {{- with .Values.server.triageRules }}
+  triage.json: {{ toJson . | quote }}
+  {{- end }}
+  {{- with .Values.server.catalogue }}
+  catalogue.json: {{ dict "products" . | toJson | quote }}
+  {{- end }}
 ---
 {{- end }}
 apiVersion: v1

@@ -36,6 +36,12 @@ server:
   #   unknownExposure: exposed   # or internal
   #   deadlines: { urgent: 72h, high: 336h, planned: 720h }
   triageRules: {}
+  # Products recognized in images, whose application CVEs come from NVD.
+  # Entries come before the built-in catalogue. Example:
+  #   - { name: Widget, images: [acme/widget], cpe: [acme:widget] }
+  # A pod may also name what its custom image runs, with the annotation
+  # patchscape.io/products: "vendor:product=version".
+  catalogue: []
   # Public feeds (CISA KEV, EPSS) downloaded at start then every day, and
   # the NVD API for declared products. The server needs to reach them, or
   # mirrors. Off: no Internet access at all, and declared products stay

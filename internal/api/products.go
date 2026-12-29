@@ -18,6 +18,7 @@ import (
 
 // Products changes the declared products, and is told after each change.
 type Products interface {
+	Recognize(ctx context.Context, r *ingest.Report) error
 	Changed()
 	Search(ctx context.Context, words string) ([]nvd.Name, error)
 }
