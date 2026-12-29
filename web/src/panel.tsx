@@ -1,9 +1,9 @@
 import { KINDS } from './map';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck } from 'lucide-react';
+import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass } from 'lucide-react';
 import { api, type Component, type Finding, type Link } from './api';
-import { LV, LEVEL, REASON, SEVC, EXPO, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total } from './ui';
+import { LV, LEVEL, REASON, SEVC, EXPO, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 
@@ -98,7 +98,8 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open }: 
         {c.productFixes?.length > 0 && <><h3>Produits</h3>
           <ul className="vers prods">{c.productFixes.map((p) => <li key={p.product + p.version}><PackageCheck size={15} aria-hidden="true" /><span>{p.name} <code>{p.version}</code></span>
             {p.fix ? <span className="fx"><ArrowUpCircle size={15} aria-hidden="true" />passer à <b>{p.fix}</b> ferme {pl(p.cves - p.unfixed, 'CVE', 'CVE')}{p.unfixed ? `, ${p.unfixed} sans correctif` : ''}</span>
-              : p.cves ? <small>{pl(p.cves, 'CVE', 'CVE')}, sans version corrective connue</small> : <small>aucune CVE connue pour cette version</small>}</li>)}</ul></>}
+              : p.cves ? <small>{pl(p.cves, 'CVE', 'CVE')}, sans version corrective connue</small> : <small>aucune CVE connue pour cette version</small>}
+            {p.endOfSupport && <span className="fx eol"><Hourglass size={15} aria-hidden="true" />plus de support éditeur{p.eolFrom ? ` depuis le ${date(p.eolFrom)}` : ''}</span>}</li>)}</ul></>}
         {findings && withFix.length > 0 && <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" />{pl(withFix.length, 'correctif disponible', 'correctifs disponibles')}, qui {withFix.length > 1 ? 'ferment' : 'ferme'} {pl(withFix.reduce((a, f) => a + f.findings.length, 0), 'faille', 'failles')}.</p>}
         {c.endOfSupport && <p className="nt warn">Le système de base n’est plus supporté : plus aucun correctif ne sortira pour lui.</p>}
       </>}

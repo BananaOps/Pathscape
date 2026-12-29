@@ -123,3 +123,4 @@ header{flex-wrap:wrap;padding:10px 14px;gap:8px}h1{font-size:16.5px}.kpi:last-ch
 .nt.ok{background:#e3f4ec;color:#1f5f43}.tag.ok{background:#e3f4ec;color:#1f5f43}.lnk{color:#1d5a5f;font-weight:600;padding:6px 0}
 .prods li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.prods .fx{display:flex;align-items:center;gap:5px;color:#1d5a5f;font-weight:500;font-size:13.5px}
 @media (max-width:1100px){.iph{grid-template-columns:42px 1fr auto 20px}.iph .ipv,.iph .ipc,.iph .ipf{display:none}}
+.sup{display:flex;align-items:center;gap:7px;font-size:14px;color:#1d5a5f;margin:4px 0 8px}.sup.muted{color:var(--mut)}.prods .fx.eol{color:#9a5b00}

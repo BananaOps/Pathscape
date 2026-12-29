@@ -47,7 +47,7 @@ const componentsSQL = `
 		EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached,
 		coalesce((SELECT array_agg(t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL AND t.product = ''), '{}') AS versions,
 		coalesce((SELECT array_agg(t.name || ' ' || t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL AND t.product <> ''), '{}') AS products,
-		coalesce((SELECT bool_or(t.end_of_support) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS end_of_support,
+		coalesce((SELECT bool_or(t.end_of_support OR coalesce(ts.eol, false)) FROM targets t LEFT JOIN target_support ts ON ts.target_id = t.id WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS end_of_support,
 		coalesce((SELECT bool_and(t.verified) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS verified,
 		(SELECT CASE WHEN bool_and(t.verified_at IS NOT NULL) THEN min(t.verified_at) END FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL) AS verified_at,
 		coalesce(n.critical, 0) AS critical, coalesce(n.high, 0) AS high, coalesce(n.medium, 0) AS medium,
@@ -105,8 +105,9 @@ type Finding struct {
 const findingsSQL = `
 	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, t.product, v.id AS vulnerability, v.title, v.link,
 		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen,
-		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, t.end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached
+		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, (t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
+	LEFT JOIN target_support ts ON ts.target_id = t.id
 	JOIN vulnerabilities v ON v.id = f.vulnerability_id
 	LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
 	WHERE f.closed_at IS NULL AND `
@@ -245,14 +246,22 @@ type ProductTarget struct {
 	Version     string `json:"version" db:"version"`
 	Product     string `json:"product" db:"product"`
 	Verified    bool   `json:"verified" db:"verified"`
+	// From endoflife.date, when it knows the product; EndOfSupport also
+	// holds the flag of a declared product.
+	Release      *string    `json:"release" db:"release"`
+	EOLFrom      *time.Time `json:"eolFrom" db:"eol_from"`
+	Latest       *string    `json:"latest" db:"latest"`
+	EndOfSupport bool       `json:"endOfSupport" db:"end_of_support"`
 }
 
 // ProductTargets lists the products recognized or declared in running
 // components.
 func (s *Store) ProductTargets(ctx context.Context) ([]ProductTarget, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id AS component_id, c.name AS component, c.kind, c.location, s.name AS source, c.exposure,
-			t.name, t.version, t.product, t.verified
+			t.name, t.version, t.product, t.verified, ts.release, ts.eol_from::timestamptz AS eol_from, ts.latest,
+			(t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support
 		FROM targets t JOIN components c ON c.id = t.component_id JOIN sources s ON s.id = c.source_id
+		LEFT JOIN target_support ts ON ts.target_id = t.id
 		WHERE t.product <> '' AND t.gone_at IS NULL AND c.gone_at IS NULL
 		ORDER BY t.product, t.version, c.name`)
 	if err != nil {
@@ -275,4 +284,8 @@ type ProductFix struct {
 	Fix     string `json:"fix"`
 	CVEs    int    `json:"cves"`
 	Unfixed int    `json:"unfixed"`
+	// Support of the version, from endoflife.date when it knows it.
+	EndOfSupport bool       `json:"endOfSupport"`
+	EOLFrom      *time.Time `json:"eolFrom,omitempty"`
+	Latest       string     `json:"latest,omitempty"`
 }

@@ -25,14 +25,15 @@ import (
 const (
 	KEVURL  = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 	EPSSURL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+	EOLURL  = "https://endoflife.date/api/v1/products/full"
 )
 
 // maxFeed bounds a download once decompressed.
 const maxFeed = 512 << 20
 
 type Config struct {
-	KEVURL, EPSSURL string
-	Client          *http.Client
+	KEVURL, EPSSURL, EOLURL string
+	Client                  *http.Client
 }
 
 func (c Config) withDefaults() Config {
@@ -41,6 +42,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.EPSSURL == "" {
 		c.EPSSURL = EPSSURL
+	}
+	if c.EOLURL == "" {
+		c.EOLURL = EOLURL
 	}
 	if c.Client == nil {
 		c.Client = &http.Client{Timeout: 5 * time.Minute}
@@ -59,6 +63,7 @@ func Refresh(ctx context.Context, s *store.Store, cfg Config, log *slog.Logger) 
 	}{
 		{"kev", func() (int, error) { return refreshKEV(ctx, s, cfg) }},
 		{"epss", func() (int, error) { return refreshEPSS(ctx, s, cfg) }},
+		{"endoflife", func() (int, error) { return refreshEOL(ctx, s, cfg) }},
 	} {
 		n, err := f.run()
 		if err != nil {
@@ -116,6 +121,105 @@ func refreshEPSS(ctx context.Context, s *store.Store, cfg Config) (int, error) {
 		return 0, err
 	}
 	return len(list), s.ReplaceEPSS(ctx, version, list)
+}
+
+func refreshEOL(ctx context.Context, s *store.Store, cfg Config) (int, error) {
+	body, err := download(ctx, cfg.Client, cfg.EOLURL)
+	if err != nil {
+		s.FeedFailed(ctx, "endoflife", err)
+		return 0, err
+	}
+	defer body.Close()
+	version, list, err := ParseEOL(io.LimitReader(body, maxFeed))
+	if err != nil {
+		s.FeedFailed(ctx, "endoflife", err)
+		return 0, err
+	}
+	return len(list), s.ReplaceEOL(ctx, version, list)
+}
+
+// ParseEOL reads the full product list of endoflife.date, and keeps the
+// cycles of the products it names by CPE: Patchscape knows products by CPE.
+func ParseEOL(r io.Reader) (string, []store.EOLRelease, error) {
+	var doc struct {
+		Generated string `json:"generated_at"`
+		Result    []struct {
+			Name        string `json:"name"`
+			Identifiers []struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"identifiers"`
+			Releases []struct {
+				Name    string `json:"name"`
+				IsEOL   bool   `json:"isEol"`
+				EOLFrom string `json:"eolFrom"`
+				IsLTS   bool   `json:"isLts"`
+				Latest  *struct {
+					Name string `json:"name"`
+				} `json:"latest"`
+			} `json:"releases"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(r).Decode(&doc); err != nil {
+		return "", nil, fmt.Errorf("endoflife: %w", err)
+	}
+	if len(doc.Result) == 0 {
+		return "", nil, errors.New("endoflife: no product")
+	}
+	var out []store.EOLRelease
+	for _, p := range doc.Result {
+		var cpes []string
+		seen := map[string]bool{}
+		for _, id := range p.Identifiers {
+			if id.Type != "cpe" {
+				continue
+			}
+			if c := cpeProduct(id.ID); c != "" && !seen[c] {
+				seen[c] = true
+				cpes = append(cpes, c)
+			}
+		}
+		if len(cpes) == 0 {
+			continue
+		}
+		for _, rel := range p.Releases {
+			if rel.Name == "" {
+				continue
+			}
+			e := store.EOLRelease{Product: p.Name, CPE: cpes, Release: strings.ToLower(rel.Name), IsEOL: rel.IsEOL, LTS: rel.IsLTS}
+			if rel.Latest != nil {
+				e.Latest = rel.Latest.Name
+			}
+			if rel.EOLFrom != "" {
+				d, err := time.Parse("2006-01-02", rel.EOLFrom)
+				if err != nil {
+					return "", nil, fmt.Errorf("endoflife: %s %s: %w", p.Name, rel.Name, err)
+				}
+				e.EOLFrom = &d
+			}
+			out = append(out, e)
+		}
+	}
+	return doc.Generated, out, nil
+}
+
+// cpeProduct gives "part:vendor:product" of "cpe:2.3:a:vendor:product…" or
+// "cpe:/a:vendor:product…".
+func cpeProduct(id string) string {
+	id = strings.ToLower(id)
+	switch {
+	case strings.HasPrefix(id, "cpe:2.3:"):
+		id = id[len("cpe:2.3:"):]
+	case strings.HasPrefix(id, "cpe:/"):
+		id = id[len("cpe:/"):]
+	default:
+		return ""
+	}
+	f := strings.Split(id, ":")
+	if len(f) < 3 || f[0] == "" || f[1] == "" || f[2] == "" || f[1] == "*" || f[2] == "*" {
+		return ""
+	}
+	return strings.Join(f[:3], ":")
 }
 
 // ParseKEV reads the JSON catalogue of CISA. A catalogue whose count does not

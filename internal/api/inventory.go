@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bananaops/patchscape/internal/nvd"
 	"github.com/bananaops/patchscape/internal/store"
@@ -39,12 +40,18 @@ type ProductVersion struct {
 	Version string `json:"version"`
 	// Fix is the first version that closes every open CVE that has a fix;
 	// Unfixed counts those without one.
-	Fix     string       `json:"fix"`
-	Fixable int          `json:"fixable"`
-	Unfixed int          `json:"unfixed"`
-	Level   string       `json:"level"`
-	Uses    []ProductUse `json:"uses"`
-	CVEs    []ProductCVE `json:"cves"`
+	Fix     string `json:"fix"`
+	Fixable int    `json:"fixable"`
+	Unfixed int    `json:"unfixed"`
+	Level   string `json:"level"`
+	// Support, from endoflife.date: the cycle, the date its support ends and
+	// its latest version. Unknown when endoflife.date does not list it.
+	Release      string       `json:"release,omitempty"`
+	EOLFrom      *time.Time   `json:"eolFrom,omitempty"`
+	Latest       string       `json:"latest,omitempty"`
+	EndOfSupport bool         `json:"endOfSupport"`
+	Uses         []ProductUse `json:"uses"`
+	CVEs         []ProductCVE `json:"cves"`
 }
 
 // InventoryProduct is a product in service: recognized in images, or
@@ -140,6 +147,13 @@ func (a *server) inventory(ctx context.Context) ([]InventoryProduct, error) {
 			v = &ProductVersion{Version: t.Version, Level: triage.None.String(), Uses: []ProductUse{}, CVEs: []ProductCVE{}}
 			versions[k] = v
 		}
+		if t.Release != nil {
+			v.Release, v.EOLFrom = *t.Release, t.EOLFrom
+		}
+		if t.Latest != nil {
+			v.Latest = *t.Latest
+		}
+		v.EndOfSupport = v.EndOfSupport || t.EndOfSupport
 		comp := t.Component
 		v.Uses = append(v.Uses, ProductUse{ID: t.ComponentID, Name: comp, Kind: t.Kind, Location: t.Location, Source: t.Source, Exposure: t.Exposure, Verified: t.Verified})
 		versionOf[use{t.ComponentID, t.Product}] = t.Version
@@ -231,7 +245,8 @@ func (a *server) productFixes(ctx context.Context) (map[int64][]store.ProductFix
 	for _, p := range inv {
 		for _, v := range p.Versions {
 			for _, u := range v.Uses {
-				out[u.ID] = append(out[u.ID], store.ProductFix{Name: p.Name, Product: p.Product, Version: v.Version, Fix: v.Fix, CVEs: len(v.CVEs), Unfixed: v.Unfixed})
+				out[u.ID] = append(out[u.ID], store.ProductFix{Name: p.Name, Product: p.Product, Version: v.Version, Fix: v.Fix, CVEs: len(v.CVEs), Unfixed: v.Unfixed,
+					EndOfSupport: v.EndOfSupport, EOLFrom: v.EOLFrom, Latest: v.Latest})
 			}
 		}
 	}

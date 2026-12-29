@@ -160,6 +160,9 @@ func New(cfg Config, s Sessions, log *slog.Logger) (*Auth, error) {
 // SSO tells if single sign-on is configured.
 func (a *Auth) SSO() bool { return a.cfg.Issuer != "" }
 
+// PublicURL is the address of Patchscape in a browser, empty if unknown.
+func (a *Auth) PublicURL() string { return strings.TrimSuffix(a.cfg.PublicURL, "/") }
+
 func (a *Auth) ctx(ctx context.Context) context.Context {
 	return oidc.ClientContext(ctx, a.cfg.HTTPClient)
 }

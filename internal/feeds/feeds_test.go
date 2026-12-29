@@ -33,3 +33,27 @@ func TestParseKEV(t *testing.T) {
 		t.Error("a cut catalogue must be refused")
 	}
 }
+
+func TestParseEOL(t *testing.T) {
+	doc := `{"generated_at":"2026-01-01","result":[
+		{"name":"widget","identifiers":[{"type":"purl","id":"pkg:generic/widget"},{"type":"cpe","id":"cpe:2.3:a:acme:widget"},{"type":"cpe","id":"cpe:/a:acme:widget:1.0"}],
+		 "releases":[{"name":"2.1","isEol":false,"eolFrom":"2030-01-01","isLts":true,"latest":{"name":"2.1.9"}},{"name":"1","isEol":true,"eolFrom":null,"latest":null}]},
+		{"name":"nocpe","identifiers":[],"releases":[{"name":"1","isEol":true}]}]}`
+	version, list, err := ParseEOL(strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != "2026-01-01" || len(list) != 2 {
+		t.Fatalf("%s %+v", version, list)
+	}
+	a, b := list[0], list[1]
+	if a.Product != "widget" || len(a.CPE) != 1 || a.CPE[0] != "a:acme:widget" || a.Release != "2.1" || a.EOLFrom == nil || !a.LTS || a.Latest != "2.1.9" {
+		t.Errorf("first: %+v", a)
+	}
+	if b.Release != "1" || !b.IsEOL || b.EOLFrom != nil {
+		t.Errorf("second: %+v", b)
+	}
+	if _, _, err := ParseEOL(strings.NewReader(`{"result":[]}`)); err == nil {
+		t.Error("an empty document is refused")
+	}
+}

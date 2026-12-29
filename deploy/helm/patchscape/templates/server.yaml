@@ -65,6 +65,24 @@ spec:
             {{- if $secret }}
             - name: PATCHSCAPE_NVD_API_KEY
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: nvd-api-key, optional: true } }
+            - name: PATCHSCAPE_DIGEST_WEBHOOK
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: digest-webhook, optional: true } }
+            - name: PATCHSCAPE_DIGEST_SMTP
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: digest-smtp, optional: true } }
+            {{- end }}
+            {{- with .Values.server.digest }}
+            - name: PATCHSCAPE_DIGEST_SCHEDULE
+              value: {{ .schedule | default "Mon 08:00" | quote }}
+            - name: PATCHSCAPE_DIGEST_TZ
+              value: {{ .timezone | default "UTC" | quote }}
+            {{- with .from }}
+            - name: PATCHSCAPE_DIGEST_FROM
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .to }}
+            - name: PATCHSCAPE_DIGEST_TO
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- end }}
             {{- with .Values.server.feeds }}
             {{- if not .enabled }}
@@ -77,6 +95,10 @@ spec:
             {{- end }}
             {{- with .epssUrl }}
             - name: PATCHSCAPE_EPSS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .eolUrl }}
+            - name: PATCHSCAPE_EOL_URL
               value: {{ . | quote }}
             {{- end }}
             {{- end }}

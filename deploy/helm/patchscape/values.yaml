@@ -12,8 +12,9 @@ affinity: {}
 server:
   enabled: true
   # Secret with the keys database-url, oidc-client-secret (single sign-on),
-  # nvd-api-key (optional, raises the NVD rate limit for declared products)
-  # and, for a trial only, read-token: a shared token that opens the read API.
+  # nvd-api-key (optional, raises the NVD rate limit for declared products),
+  # digest-webhook and digest-smtp (optional, the weekly summary) and, for a
+  # trial only, read-token: a shared token that opens the read API.
   # Optional with postgresql.enabled, which gives the database address.
   existingSecret: ""
   # For a trial without single sign-on: the chart makes a random read-token,
@@ -70,6 +71,15 @@ server:
     enabled: true
     kevUrl: ""
     epssUrl: ""
+    eolUrl: ""
+  # Weekly summary, sent when the secret holds digest-webhook (a webhook that
+  # takes Slack messages) or digest-smtp (smtp://user:password@host:587) with
+  # recipients in "to".
+  digest:
+    schedule: "Mon 08:00"
+    timezone: UTC
+    from: ""
+    to: []
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 1Gi }

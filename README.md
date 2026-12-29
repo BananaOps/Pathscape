@@ -84,6 +84,7 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `POST /api/v1/products/{id}/confirm` | Confirm that the declared version is still the one in service |
 | `GET /api/v1/products/{id}/events` | Who changed a declaration, and how |
 | `GET /api/v1/cpe?q=` | Product names of the NVD dictionary, to declare a product |
+| `GET /api/v1/digest` | The weekly summary: components by level, past their deadline, new findings of the week, end of support, five components to fix first, and its text |
 | `GET /api/v1/inventory` | Products in service, recognized in images or declared: each version with the components that run it, its open CVEs and the version that fixes them |
 | `GET /api/v1/links`, `POST /api/v1/links`, `POST /api/v1/links/{id}/confirm`, `DELETE /api/v1/links/{id}` | Links drawn between components: who calls whom (writing: ops, security, admin). Internet reaches a component along them, which the triage counts as exposure by default |
 | `GET /api/v1/links/events` | Who drew or removed a link, last 200 changes |
@@ -98,10 +99,30 @@ What no scanner sees, such as firewalls, VPN gateways, managed databases or vend
 
 Products that run in the clusters need no declaration: the server recognizes Jenkins, Nexus, Grafana, Loki, Tempo, Keycloak, RabbitMQ, Traefik, PostgreSQL, Redis, MongoDB and others from their image, and adds the CVEs of the application itself, which Trivy rarely sees. Add your own with `server.catalogue`, or name what a custom image runs with the pod annotation `patchscape.io/products: "vendor:product=version"`.
 
+End of support comes from [endoflife.date](https://endoflife.date), downloaded whole every day: a recognized or declared version past the end of its release cycle counts as end of support, which raises its level. Products endoflife.date does not follow keep an unknown end of support.
+
+## Weekly summary
+
+Once a week the server sends the state of the inventory to a channel: components by level, those past their deadline, new urgent and high findings, end of support, and the five components to fix first with the version that fixes them. Put `digest-webhook` (a webhook that takes Slack messages: Slack, Mattermost, Rocket.Chat) or `digest-smtp` (`smtp://user:password@host:587`) in the server secret, and set `server.digest` (time, time zone, recipients). To send it now: `kubectl -n patchscape exec deploy/patchscape -- /patchscape digest`. The summary holds component names: send it to a private channel.
+
+## Ask from Claude (MCP)
+
+`patchscape mcp` lets an assistant such as Claude Code query the inventory: summary, components, one component and its CVEs, one CVE and what it touches, products and their end of support, health of the sources. It runs on your machine, reads the API of a server with your rights, and changes nothing.
+
+```sh
+claude mcp add patchscape \
+  -e PATCHSCAPE_SERVER=https://patchscape.example.org \
+  -e PATCHSCAPE_TOKEN_COMMAND='<command that prints an access token of your provider>' \
+  -- patchscape mcp
+```
+
+An access token of the provider lasts minutes: `PATCHSCAPE_TOKEN_COMMAND` gives a fresh one when the server refuses the last. For a trial, `PATCHSCAPE_TOKEN` can hold the read token. Then ask: "Which exposed components have an exploited flaw?", "Which products run past their end of support?".
+
 ## Known limits
 
 - Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
-- The server downloads the KEV catalogue and the EPSS file from the Internet every day; set a mirror or turn it off in the chart (`server.feeds`).
+- The server downloads the KEV catalogue, the EPSS file and the endoflife.date product list from the Internet every day; set mirrors or turn it off in the chart (`server.feeds`).
+- MCP reads only, over stdio on the user's machine. MCP over HTTP, signed in through the provider, comes later.
 - NVD adds product data to new CVEs with a delay of days or weeks: a recent CVE of a declared product can be missing.
 - Roles are read; ops, security and admin can declare products, the other changes come next: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.

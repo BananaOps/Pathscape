@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/bananaops/patchscape/internal/auth"
+	"github.com/bananaops/patchscape/internal/feeds"
 	"github.com/bananaops/patchscape/internal/ingest"
 	"github.com/bananaops/patchscape/internal/nvd"
 	"github.com/bananaops/patchscape/internal/products"
@@ -237,6 +239,37 @@ func TestRecognizedProducts(t *testing.T) {
 	}
 	if v10.Version != "1.0" || v10.Fix != "2.2" || len(v10.CVEs) != 2 || v10.CVEs[0].Fixed == "" || v10.Uses[0].Name != "custom" {
 		t.Errorf("1.0: %+v", v10)
+	}
+	if v21.EndOfSupport || v10.EndOfSupport {
+		t.Errorf("endoflife.date not read yet: %+v %+v", v21, v10)
+	}
+
+	// endoflife.date: 1.0 is past its cycle, 2.1.0 is in cycle 2.1.
+	kev, epss := `{"catalogVersion":"1","count":1,"vulnerabilities":[{"cveID":"CVE-0000-9999","dateAdded":"2026-01-01"}]}`, "#model_version:t,score_date:2026-01-01\ncve,epss,percentile\nCVE-0000-9999,0.1,0.5\n"
+	s, err := store.Open(context.Background(), os.Getenv("PATCHSCAPE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := feeds.Refresh(context.Background(), s, feedServer(t, &kev, &epss), slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatal(err)
+	}
+	e.get("/api/v1/inventory", "reader", &inv)
+	v21, v10 = inv[0].Versions[0], inv[0].Versions[1]
+	if v21.EndOfSupport || v21.Release != "2.1" || v21.Latest != "2.1.4" || v21.EOLFrom == nil {
+		t.Errorf("2.1.0 supported: %+v", v21)
+	}
+	if !v10.EndOfSupport || v10.Release != "1.0" {
+		t.Errorf("1.0 past its support: %+v", v10)
+	}
+	e.get("/api/v1/components", "reader", &comps)
+	for _, c := range comps {
+		if c.Name == "custom" && (!c.EndOfSupport || !slices.Contains(c.Reasons, "end_of_support") || len(c.ProductFixes) != 1 || !c.ProductFixes[0].EndOfSupport) {
+			t.Errorf("custom runs 1.0, past its support: %+v", c)
+		}
+		if c.Name == "gateway" && c.EndOfSupport {
+			t.Errorf("gateway runs a supported version: %+v", c)
+		}
 	}
 	e.want("upgraded", report("acme/widget:v2.2.0", named), 0, 0, 1)
 	e.want("annotation removed", report("acme/widget:v2.2.0", nil), 0, 0, 2)

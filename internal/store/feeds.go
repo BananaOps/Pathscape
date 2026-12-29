@@ -73,6 +73,25 @@ func (s *Store) ReplaceEPSS(ctx context.Context, version string, list []EPSS) er
 	return s.replace(ctx, "epss", "epss", version, []string{"cve_id", "score", "percentile"}, rows)
 }
 
+// EOLRelease is a release cycle of a product, from endoflife.date.
+type EOLRelease struct {
+	Product string
+	CPE     []string
+	Release string
+	EOLFrom *time.Time
+	IsEOL   bool
+	LTS     bool
+	Latest  string
+}
+
+func (s *Store) ReplaceEOL(ctx context.Context, version string, list []EOLRelease) error {
+	rows := make([][]any, len(list))
+	for i, e := range list {
+		rows[i] = []any{e.Product, e.CPE, e.Release, e.EOLFrom, e.IsEOL, e.LTS, e.Latest}
+	}
+	return s.replace(ctx, "endoflife", "eol_releases", version, []string{"product", "cpe", "release", "eol_from", "is_eol", "lts", "latest"}, rows)
+}
+
 // FeedFailed records a failed download. The data of the last success stays.
 func (s *Store) FeedFailed(ctx context.Context, feed string, cause error) {
 	_, _ = s.pool.Exec(ctx, `INSERT INTO feeds (name, last_attempt, error) VALUES ($1, now(), $2)
@@ -113,4 +132,28 @@ func (s *Store) WithFeedLock(ctx context.Context, f func() error) (bool, error) 
 	}
 	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, feedLock) //nolint:errcheck
 	return true, f()
+}
+
+// ClaimDigest claims a weekly slot: false if another server, or an earlier
+// run, has it. A claim whose send failed can be claimed again.
+func (s *Store) ClaimDigest(ctx context.Context, slot time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO digests (slot) VALUES ($1)
+		ON CONFLICT (slot) DO UPDATE SET claimed_at = now(), error = ''
+		WHERE digests.sent_at IS NULL AND digests.error <> ''`, slot)
+	return tag.RowsAffected() == 1, err
+}
+
+// DigestDone records the result of a send.
+func (s *Store) DigestDone(ctx context.Context, slot time.Time, cause error) error {
+	if cause != nil {
+		_, err := s.pool.Exec(ctx, `UPDATE digests SET error = $2 WHERE slot = $1`, slot, cause.Error())
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE digests SET sent_at = now(), error = '' WHERE slot = $1`, slot)
+	return err
+}
+
+// FindingsSince lists the open findings opened since a time.
+func (s *Store) FindingsSince(ctx context.Context, since time.Time) ([]Finding, error) {
+	return s.findings(ctx, "f.opened_at >= $1", since)
 }

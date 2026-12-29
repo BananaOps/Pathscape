@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
+import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Hourglass, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
 import { api, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
 import { LV, LEVEL, SEVC, SEVN, levelOf, Pill, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
 import { lookOf, type Icon } from './logos';
@@ -55,7 +55,7 @@ function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: st
         <button className="iph" aria-expanded={on} onClick={() => setOpenP(on ? null : p.product)}>
           <span className="tile" style={{ width: 42, height: 42, background: LV[k].c, color: LV[k].t }}><Logo i={look.icon} size={22} /></span>
           <span className="ipn"><strong>{p.name}</strong><small>{p.product.split(':').slice(1).join(':')}{p.recognized ? ' · reconnu dans les images' : ''}{p.declared ? ' · déclaré' : ''}</small></span>
-          <span className="ipv">{p.versions.slice(0, 4).map((v) => <code key={v.version} className={v.cves.length ? 'bad' : ''}>{v.version}</code>)}{p.versions.length > 4 && <small>+{p.versions.length - 4}</small>}</span>
+          <span className="ipv">{p.versions.slice(0, 4).map((v) => <code key={v.version} className={v.cves.length || v.endOfSupport ? 'bad' : ''} title={v.endOfSupport ? 'Plus de support éditeur' : undefined}>{v.version}{v.endOfSupport ? ' ⌛' : ''}</code>)}{p.versions.length > 4 && <small>+{p.versions.length - 4}</small>}</span>
           <span className="ipc"><b>{p.components}</b><small>{p.components > 1 ? 'composants' : 'composant'}</small></span>
           <span className="ipc"><b>{p.cves}</b><small>CVE</small></span>
           <span>{p.cves ? <Pill k={k} /> : <span className="tag ok"><BadgeCheck size={14} aria-hidden="true" />À jour</span>}</span>
@@ -73,6 +73,7 @@ function Version({ v, open, goCve }: { v: ProductVersion; open: (id: number) => 
   const cves = all ? v.cves : v.cves.slice(0, 12);
   return <div className="ver">
     <h3><code>{v.version}</code><span className="muted">{pl(v.uses.length, 'composant', 'composants')} · {pl(v.cves.length, 'CVE', 'CVE')}</span></h3>
+    <Support v={v} />
     {v.fix ? <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" /><span>Passer à <b>{v.fix}</b> ferme {pl(v.fixable, 'CVE', 'CVE')}{v.unfixed ? `, ${pl(v.unfixed, 'reste', 'restent')} sans correctif` : ''}.</span></p>
       : v.cves.length ? <p className="nt warn">Aucune version corrective connue pour ces CVE.</p> : <p className="nt ok">Aucune CVE connue pour cette version.</p>}
     <div className="uses">{v.uses.map((u) => <button key={u.id + u.source} onClick={() => open(u.id)} title={`${u.source} · ${u.location}`}><Box size={14} aria-hidden="true" />{u.name}<small>{u.location}{u.location ? ' · ' : ''}{u.source}</small>{u.exposure === 'exposed' && <Globe size={13} aria-label="exposé à Internet" />}</button>)}</div>
@@ -88,6 +89,15 @@ function Version({ v, open, goCve }: { v: ProductVersion; open: (id: number) => 
     </div>}
     {v.cves.length > 12 && <button className="lnk" onClick={() => setAll(!all)}>{all ? 'Réduire' : `Voir les ${v.cves.length} CVE`}</button>}
   </div>;
+}
+
+// Support of a version, from endoflife.date: unknown when it does not list
+// the product, never shown as supported.
+function Support({ v }: { v: ProductVersion }) {
+  if (!v.release && !v.endOfSupport) return <p className="sup muted"><Hourglass size={15} aria-hidden="true" />Fin de support inconnue : endoflife.date ne suit pas ce produit.</p>;
+  const until = v.eolFrom ? date(v.eolFrom) : null;
+  if (v.endOfSupport) return <p className="nt warn"><Hourglass size={16} aria-hidden="true" /><span><b>Plus de support éditeur</b>{v.release ? ` pour la branche ${v.release}` : ''}{until ? ` depuis le ${until}` : ''}{v.latest ? ` · dernière version de la branche : ${v.latest}` : ''}. Il faut changer de branche.</span></p>;
+  return <p className="sup"><Hourglass size={15} aria-hidden="true" />Branche {v.release} supportée{until ? ` jusqu’au ${until}` : ', sans date de fin annoncée'}{v.latest ? ` · dernière version : ${v.latest}` : ''}</p>;
 }
 
 function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Component[]; rules: Rules | null; open: (id: number) => void; reload: () => void }) {

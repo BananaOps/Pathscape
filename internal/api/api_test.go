@@ -255,10 +255,17 @@ func TestCollectorReportsItsFailure(t *testing.T) {
 	}
 }
 
-// feedServer serves a KEV catalogue and an EPSS file that the test can change.
+// testEOL: endoflife.date knows the widget of acme; its cycle 1.0 is over.
+const testEOL = `{"generated_at":"2026-01-01","result":[{"name":"widget","identifiers":[{"type":"cpe","id":"cpe:2.3:a:acme:widget"}],
+	"releases":[{"name":"2.1","isEol":false,"eolFrom":"2099-01-01","latest":{"name":"2.1.4"}},{"name":"1.0","isEol":true,"eolFrom":"2025-06-30","latest":{"name":"1.0.9"}}]}]}`
+
+// feedServer serves a KEV catalogue and an EPSS file that the test can
+// change, and the endoflife.date document.
 func feedServer(t *testing.T, kev, epss *string) feeds.Config {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/eol":
+			fmt.Fprint(w, testEOL)
 		case "/kev":
 			fmt.Fprint(w, *kev)
 		case "/epss":
@@ -270,7 +277,7 @@ func feedServer(t *testing.T, kev, epss *string) feeds.Config {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return feeds.Config{KEVURL: srv.URL + "/kev", EPSSURL: srv.URL + "/epss"}
+	return feeds.Config{KEVURL: srv.URL + "/kev", EPSSURL: srv.URL + "/epss", EOLURL: srv.URL + "/eol"}
 }
 
 func TestFeedsDriveTriage(t *testing.T) {
@@ -354,6 +361,9 @@ func TestFeedsDriveTriage(t *testing.T) {
 	var health []store.Feed
 	e.get("/api/v1/feeds", "reader", &health)
 	for _, f := range health {
+		if f.Name == "endoflife" {
+			continue // still served
+		}
 		if f.Error == "" || f.LastSuccess == nil || f.Entries == 0 {
 			t.Fatalf("feed health must show the error and keep the last success: %+v", f)
 		}

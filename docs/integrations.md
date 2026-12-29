@@ -63,7 +63,8 @@ Copy this list into a new section below and answer every point.
 | AWS Systems Manager Patch Manager | Inventory | Pull | Partly | 5 | To question: it reports missing patches, not CVEs, and may duplicate Inspector |
 | [Declared products and NVD](#declared-products-and-nvd) | Inventory and enrichment | Declared in Patchscape; CVEs pulled from NVD by product, daily | Yes, on the declared version | 4 | Written |
 | OSV | Enrichment | Pull, by name and version | — | 4 | To study: mapping a declared name to its identifier |
-| endoflife.date | Enrichment | Pull | — | 4 | To study |
+| [endoflife.date](#endoflifedate) | Enrichment | Pull, daily, by the server, the whole file | — | 4 | Written and tested on the real file |
+| [Weekly summary](#weekly-summary) | Action | Push, by the server: Slack-compatible webhook, email | — | 3 | Written |
 | Jira | Action | Patchscape creates the ticket | — | 3 | To study: without reading the ticket state back, a closed ticket and an open flaw go unnoticed |
 
 ## Trying a connector on real data
@@ -162,6 +163,32 @@ A flaw that enters the catalogue after it was found gets its deadline from the d
 10. **Test.** As for KEV, with a plain and a gzip file.
 
 EPSS changes every day: a finding can move between "Planned" and "High priority" without anything changing in the cluster. The threshold is in the triage rules.
+
+## endoflife.date
+
+1. **Facts.** For each product, its release cycles (PostgreSQL 17, MongoDB 7.0, Jenkins LTS 2.568), the date each one stops being supported, whether it is already over, and its latest version.
+2. **Where it lives.** The public API v1 of endoflife.date, `GET /api/v1/products/full`: every product with its cycles in one JSON document, about 490 products and 3 MB. Each product lists identifiers, among them CPE names.
+3. **Pull or push.** Pull, the whole file, at start then every day, like KEV. The API by product exists, but would tell which products we run: not used.
+4. **Access.** None. A mirror with `PATCHSCAPE_EOL_URL`.
+5. **Identity.** The CPE `part:vendor:product` the product lists, which is also how a recognized or declared product is known in Patchscape: no mapping to maintain. Products without a CPE on endoflife.date are kept out. The cycle of a version is the longest cycle name that equals the version or prefixes it at a dot: 2.568.3 belongs to 2.568, not 2; 17.6 to 17.
+6. **Completeness.** A document with no product, or with fewer than half the cycles of the last one, is refused.
+7. **Can it close?** No. A version past the end of its cycle counts as end of support, which the triage rules turn into a level, even with no CVE. A declared product keeps its own end-of-support flag on top.
+8. **Failure.** The last good file stays, the error shows on `GET /api/v1/feeds`.
+9. **Volume.** One download a day, about 3,000 cycles kept.
+10. **Test.** `internal/feeds` parses a neutral sample; an API test checks that a recognized version past its cycle shows as end of support, and the inventory shows the date.
+
+Products such as Wazuh, CoreDNS or Velero are not on endoflife.date: their end of support stays unknown, never "supported".
+
+## Weekly summary
+
+1. **What it sends.** Once a week, the state of the inventory: findings by level, those past their deadline, new urgent and high priority findings of the last seven days, components at end of support, and the five components to fix first with the version that fixes them. A link opens Patchscape. It shows the problem; it does not replace an on-call tool.
+2. **Where it goes.** A webhook that takes `{"text": …}` (Slack incoming webhook, Mattermost, Rocket.Chat), and email over SMTP with STARTTLS. Either, both or none.
+3. **Pull or push.** Push, by the server, at a time set in configuration (`Mon 08:00` and a time zone by default). `GET /api/v1/digest` shows the same summary to any reader; an admin can send it at once.
+4. **What leaves.** Counts, component names and product versions: what the team already sees in Patchscape, sent to a channel the team chose. No CVE description. Keep the channel private.
+5. **Access.** The webhook address and the SMTP password are secrets, in the server secret.
+6. **Once only.** Each weekly slot is recorded in the database before sending: with several replicas or a restart, a slot is sent once. A slot missed by more than six hours is skipped rather than sent late.
+7. **Failure.** A failed send is logged and retried at the next check, within the six hours.
+8. **Test.** The summary is computed by the API and tested there; sending is tested against local servers.
 
 ## Trivy Operator
 

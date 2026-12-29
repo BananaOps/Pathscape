@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,14 +9,19 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the image has no time zone files
 
 	"github.com/bananaops/patchscape/internal/api"
 	"github.com/bananaops/patchscape/internal/auth"
 	"github.com/bananaops/patchscape/internal/collector"
+	"github.com/bananaops/patchscape/internal/digest"
 	"github.com/bananaops/patchscape/internal/feeds"
+	"github.com/bananaops/patchscape/internal/mcp"
 	"github.com/bananaops/patchscape/internal/nvd"
 	"github.com/bananaops/patchscape/internal/products"
 	"github.com/bananaops/patchscape/internal/store"
@@ -23,12 +29,17 @@ import (
 	"github.com/bananaops/patchscape/web"
 )
 
+// version is set at build time: -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
 const usage = `Usage: patchscape <command>
 
   serve           run the server; it also refreshes the public feeds every day
   collect         read this Kubernetes cluster once and send the result
   source <name>   create a source, or replace its token
-  feeds           download the public feeds (KEV, EPSS) once
+  feeds           download the public feeds (KEV, EPSS, endoflife.date) once
+  digest          send the weekly summary now
+  mcp             answer an MCP client over stdio, with the read API of a server
 
 Environment:
   PATCHSCAPE_DATABASE_URL   PostgreSQL address (serve, source)
@@ -58,6 +69,15 @@ Environment:
                             addresses of the NVD API, to use a mirror (serve)
   PATCHSCAPE_KEV_URL        address of the KEV catalogue, to use a mirror (serve, feeds)
   PATCHSCAPE_EPSS_URL       address of the EPSS file, to use a mirror (serve, feeds)
+  PATCHSCAPE_EOL_URL        address of the endoflife.date product list, to use a mirror (serve, feeds)
+  PATCHSCAPE_DIGEST_WEBHOOK webhook that takes Slack messages, for the weekly summary (serve, digest)
+  PATCHSCAPE_DIGEST_SMTP    smtp://user:password@host:587, to send the summary by email (serve, digest)
+  PATCHSCAPE_DIGEST_FROM, PATCHSCAPE_DIGEST_TO
+                            sender, and recipients separated by commas (serve, digest)
+  PATCHSCAPE_DIGEST_SCHEDULE day and time of the summary, "Mon 08:00" by default (serve)
+  PATCHSCAPE_DIGEST_TZ      time zone of the schedule, such as Europe/Paris; UTC by default (serve)
+  PATCHSCAPE_TOKEN          token for the read API: an access token of the provider, or the read token (mcp)
+  PATCHSCAPE_TOKEN_COMMAND  command that prints a fresh token, run again when the server refuses it (mcp)
 `
 
 func main() {
@@ -78,6 +98,10 @@ func main() {
 		err = source(ctx, os.Args[2])
 	case cmd == "feeds" && len(os.Args) == 2:
 		err = refreshFeeds(ctx, log)
+	case cmd == "digest" && len(os.Args) == 2:
+		err = sendDigest(ctx)
+	case cmd == "mcp" && len(os.Args) == 2:
+		err = runMCP(ctx)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -171,6 +195,14 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		}
 		go prod.Run(ctx)
 	}
+	dc := digestConfig()
+	if dc.Enabled() {
+		sched, err := digest.ParseSchedule(cmp.Or(os.Getenv("PATCHSCAPE_DIGEST_SCHEDULE"), "Mon 08:00"), os.Getenv("PATCHSCAPE_DIGEST_TZ"))
+		if err != nil {
+			return err
+		}
+		go digestLoop(ctx, s, rules, au.PublicURL(), dc, sched, log)
+	}
 	addr := os.Getenv("PATCHSCAPE_LISTEN")
 	if addr == "" {
 		addr = ":8080"
@@ -242,7 +274,7 @@ func collect(ctx context.Context) error {
 }
 
 func feedConfig() feeds.Config {
-	return feeds.Config{KEVURL: os.Getenv("PATCHSCAPE_KEV_URL"), EPSSURL: os.Getenv("PATCHSCAPE_EPSS_URL")}
+	return feeds.Config{KEVURL: os.Getenv("PATCHSCAPE_KEV_URL"), EPSSURL: os.Getenv("PATCHSCAPE_EPSS_URL"), EOLURL: os.Getenv("PATCHSCAPE_EOL_URL")}
 }
 
 // feedLoop refreshes the feeds at start, then every day. With several
@@ -267,4 +299,96 @@ func refreshFeeds(ctx context.Context, log *slog.Logger) error {
 	}
 	defer s.Close()
 	return feeds.Refresh(ctx, s, feedConfig(), log)
+}
+
+func digestConfig() digest.Config {
+	var to []string
+	for _, a := range strings.Split(os.Getenv("PATCHSCAPE_DIGEST_TO"), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			to = append(to, a)
+		}
+	}
+	return digest.Config{Webhook: os.Getenv("PATCHSCAPE_DIGEST_WEBHOOK"), SMTP: os.Getenv("PATCHSCAPE_DIGEST_SMTP"), From: os.Getenv("PATCHSCAPE_DIGEST_FROM"), To: to}
+}
+
+// digestLate: a slot missed by more is skipped rather than sent late.
+const digestLate = 6 * time.Hour
+
+// digestLoop sends the weekly summary at each slot. The slot is claimed in
+// the database first, so several replicas or a restart send it once; a
+// failed send is tried again until the slot is too old.
+func digestLoop(ctx context.Context, s *store.Store, rules triage.Rules, publicURL string, c digest.Config, sched digest.Schedule, log *slog.Logger) {
+	for {
+		now := time.Now()
+		if slot := sched.Last(now); now.Sub(slot) < digestLate {
+			if ok, err := s.ClaimDigest(ctx, slot); err != nil {
+				log.Error("digest", "error", err)
+			} else if ok {
+				sum, err := api.Digest(ctx, s, rules, publicURL)
+				if err == nil {
+					err = digest.Send(ctx, c, sum)
+				}
+				if err != nil {
+					log.Error("digest", "slot", slot, "error", err)
+				} else {
+					log.Info("digest sent", "slot", slot)
+				}
+				if err := s.DigestDone(ctx, slot, err); err != nil {
+					log.Error("digest", "error", err)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Minute):
+		}
+	}
+}
+
+func sendDigest(ctx context.Context) error {
+	c := digestConfig()
+	if !c.Enabled() {
+		return errors.New("set PATCHSCAPE_DIGEST_WEBHOOK, or PATCHSCAPE_DIGEST_SMTP and PATCHSCAPE_DIGEST_TO")
+	}
+	rules, err := triage.Load(os.Getenv("PATCHSCAPE_TRIAGE_RULES"))
+	if err != nil {
+		return err
+	}
+	s, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	sum, err := api.Digest(ctx, s, rules, strings.TrimSuffix(os.Getenv("PATCHSCAPE_PUBLIC_URL"), "/"))
+	if err != nil {
+		return err
+	}
+	return digest.Send(ctx, c, sum)
+}
+
+// runMCP answers an MCP client on stdin and stdout. Logs go to stderr: stdout
+// belongs to the protocol.
+func runMCP(ctx context.Context) error {
+	server, err := env("PATCHSCAPE_SERVER")
+	if err != nil {
+		return err
+	}
+	a := mcp.API{Server: server, Token: os.Getenv("PATCHSCAPE_TOKEN")}
+	if cmd := os.Getenv("PATCHSCAPE_TOKEN_COMMAND"); cmd != "" {
+		a.Refresh = func(ctx context.Context) (string, error) {
+			out, err := exec.CommandContext(ctx, "sh", "-c", cmd).Output()
+			if err != nil {
+				return "", err
+			}
+			t := strings.TrimSpace(string(out))
+			if t == "" {
+				return "", errors.New("it printed nothing")
+			}
+			return t, nil
+		}
+	} else if a.Token == "" {
+		return errors.New("set PATCHSCAPE_TOKEN, or PATCHSCAPE_TOKEN_COMMAND: a command that prints a fresh token")
+	}
+	return mcp.Serve(ctx, a, version, os.Stdin, os.Stdout)
 }
