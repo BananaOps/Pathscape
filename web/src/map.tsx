@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Hourglass, Maximize, Minus, Package, Plus, Route, Tag } from 'lucide-react';
-import type { Component } from './api';
+import { Globe, Hourglass, Link2, Maximize, Minus, Package, Plus, Route, Tag, Trash2, X } from 'lucide-react';
+import { links as linksApi, type Component, type Link, type LinkKind, type Me } from './api';
 import { LV, levelOf, total } from './ui';
 import { type Icon, type Shape, kubernetesLogo, lookOf } from './logos';
 
@@ -153,6 +153,9 @@ function edgesOf(all: Component[]): Edge[] {
   return [...out.values()];
 }
 
+// A drawn link runs at the height of the blocks, above them.
+const lift = (r: { d: string; head: string }) => ({ d: r.d, head: r.head, t: 'translate(0 -34)' });
+
 // A link drawn along the aisles, so that it never runs under a block.
 function route(a: Pt, b: Pt, i: number) {
   const o = ((i * 3) % 7 - 3) * 0.035, ly = a.y + (b.y >= a.y ? 0.5 : -0.5) + o, lx = b.x + (b.x >= a.x ? -0.5 : 0.5) + o;
@@ -169,7 +172,33 @@ function route(a: Pt, b: Pt, i: number) {
   return { d, head: D([iso(tip[0], tip[1]), iso(bk[0] - dy * w, bk[1] + dx * w), iso(bk[0] + dy * w, bk[1] - dx * w)]) };
 }
 
-export function MapView({ list, all, sel, open }: { list: Component[]; all: Component[]; sel: number | null; open: (id: number) => void }) {
+const WRITERS = ['ops', 'security', 'admin'];
+export const KINDS: Record<LinkKind, string> = { http: 'appel HTTP', data: 'accès aux données', queue: 'file de messages', admin: 'administration', other: 'autre' };
+
+// Components that Internet reaches: exposed ones, then whatever the links
+// drawn by people lead to from them.
+function reachOf(all: Component[], links: Link[]): Set<number> {
+  const reach = new Set(all.filter((c) => c.exposure === 'exposed').map((c) => c.id));
+  for (let grew = true; grew;) { grew = false; for (const l of links) if (reach.has(l.from) && !reach.has(l.to)) { reach.add(l.to); grew = true; } }
+  return reach;
+}
+
+export function MapView({ list, all, sel, open, me, links, reloadLinks }: { list: Component[]; all: Component[]; sel: number | null; open: (id: number) => void; me: Me | null; links: Link[]; reloadLinks: () => void }) {
+  const can = !!me && me.roles.some((r) => WRITERS.includes(r));
+  const [linkFrom, setLinkFrom] = useState<number | '?' | null>(null);
+  const [kind, setKind] = useState<LinkKind>('http');
+  const [selLink, setSelLink] = useState<number | null>(null);
+  const [msg, setMsg] = useState('');
+  const byId = useMemo(() => new Map(all.map((c) => [c.id, c])), [all]);
+  const drawn = useMemo(() => links.filter((l) => byId.has(l.from) && byId.has(l.to)), [links, byId]);
+  const reach = useMemo(() => reachOf(all, drawn), [all, drawn]);
+  const pick = (id: number) => {
+    if (linkFrom === null) { setSelLink(null); open(id); return; }
+    if (linkFrom === '?' || linkFrom === id) { setLinkFrom(id); return; }
+    linksApi.create({ from: linkFrom, to: id, kind }).then(() => { setLinkFrom(null); setMsg(''); reloadLinks(); }, (e: Error) => setMsg(e.message));
+  };
+  const name = (id: number) => byId.get(id)?.name ?? '?';
+  const cur = drawn.find((l) => l.id === selLink);
   const { zones, regions } = useMemo(() => layout(all), [all]);
   const shown = useMemo(() => new Set(list.map((c) => c.id)), [list]);
   const svg = useRef<SVGSVGElement>(null);
@@ -298,9 +327,23 @@ export function MapView({ list, all, sel, open }: { list: Component[]; all: Comp
         {!compact && nodes.map(({ n, x, y }) => {
           const p = iso(x, y), on = sel === n.id, off = !shown.has(n.id);
           return <g key={n.id} className="node" role="button" tabIndex={off ? -1 : 0} aria-label={`${n.name}, ${LV[levelOf(n)].name}, ${total(n)} CVE`}
-            style={{ transform: `translate(${p[0]}px,${p[1]}px)`, opacity: off ? 0.12 : 1 }} onClick={() => !off && open(n.id)} onKeyDown={key(() => open(n.id))}
+            style={{ transform: `translate(${p[0]}px,${p[1]}px)`, opacity: off ? 0.12 : 1 }} onClick={() => !off && pick(n.id)} onKeyDown={key(() => pick(n.id))}
             onPointerEnter={() => setHot(n.id)} onPointerLeave={() => setHot(null)}><Block c={n} on={on} /></g>;
         })}
+        {!compact && drawn.map((l, i) => {
+          const a = at.get(l.from), b = at.get(l.to); if (!a || !b) return null;
+          const r = lift(route(a, b, i + 50)), on = selLink === l.id || foc === l.from || foc === l.to, risk = reach.has(l.from), col = selLink === l.id ? '#fff' : risk ? '#ffd23f' : '#a9dfe1';
+          const dim = foc !== null && !on;
+          return <g key={'l' + l.id} className="link" role="button" tabIndex={0} aria-label={`Liaison ${name(l.from)} vers ${name(l.to)}, ${KINDS[l.kind]}`} style={{ opacity: dim ? 0.15 : 1 }} transform={r.t}
+            onClick={(ev) => { ev.stopPropagation(); setSelLink(l.id); }} onKeyDown={key(() => setSelLink(l.id))}>
+            <path d={r.d} fill="none" stroke="transparent" strokeWidth="18" />
+            <path d={r.d} fill="none" stroke={col} strokeOpacity=".4" strokeWidth={on ? 6 : 4} strokeDasharray={l.kind === 'admin' ? '10 7' : undefined} />
+            <path className="flow" d={r.d} fill="none" stroke={col} strokeWidth={on ? 3 : 2.2} />
+            <path d={r.head} fill={col} />
+          </g>;
+        })}
+        {linkFrom !== null && linkFrom !== '?' && (() => { const a = at.get(linkFrom); if (!a) return null; const p = iso(a.x, a.y);
+          return <ellipse cx={p[0]} cy={p[1]} rx="62" ry="36" fill="none" stroke="#ffd23f" strokeWidth="4" strokeDasharray="10 6" pointerEvents="none" />; })()}
         {!compact && nodes.map(({ n, x, y }) => {
           if (!shown.has(n.id)) return null;
           const k = levelOf(n), full = showNames || hot === n.id || sel === n.id;
@@ -320,8 +363,17 @@ export function MapView({ list, all, sel, open }: { list: Component[]; all: Comp
     <div className="tools" role="toolbar" aria-label="Outils de la carte">
       <button aria-pressed={names} onClick={() => setNames(!names)} title="Noms"><Tag size={18} aria-hidden="true" /><b>Noms</b></button>
       <button aria-pressed={paths} onClick={() => setPaths(!paths)} title="Chemins depuis Internet"><Route size={18} aria-hidden="true" /><b>Chemins d’exposition</b></button>
+      {can && <><i /><button aria-pressed={linkFrom !== null} onClick={() => { setLinkFrom(linkFrom === null ? (sel ?? '?') : null); setSelLink(null); setMsg(''); }} title="Relier deux composants"><Link2 size={18} aria-hidden="true" /><b>Relier</b></button></>}
     </div>
-    <div className="legend">{LV.map((l) => <span key={l.name}><i style={{ background: l.c }} />{l.name}</span>)}<span><Hourglass size={14} aria-hidden="true" />Fin de support</span>{compact && <span>Vue par emplacement : cliquez pour zoomer</span>}{edges.length > 0 && <span><i className="ln y" />Chemin depuis Internet</span>}</div>
+    {linkFrom !== null && <div className="hint" role="status"><Link2 size={18} aria-hidden="true" />
+      <span>{msg || (linkFrom === '?' ? 'Choisissez le composant qui appelle' : `De ${name(linkFrom)} vers… choisissez le composant appelé`)}</span>
+      <select aria-label="Type de liaison" value={kind} onChange={(e) => setKind(e.target.value as LinkKind)}>{(Object.keys(KINDS) as LinkKind[]).map((k) => <option key={k} value={k}>{KINDS[k]}</option>)}</select>
+      <button onClick={() => { setLinkFrom(null); setMsg(''); }}>Annuler</button></div>}
+    {linkFrom === null && cur && <div className="hint" role="status"><Link2 size={18} aria-hidden="true" />
+      <span>{name(cur.from)} → {name(cur.to)} · {KINDS[cur.kind]}{cur.note ? ` · ${cur.note}` : ''} · tracée par {cur.createdBy}{reach.has(cur.from) ? ' · sur un chemin depuis Internet' : ''}</span>
+      {can && <button onClick={() => linksApi.remove(cur.id).then(() => { setSelLink(null); reloadLinks(); }, (e: Error) => setMsg(e.message))}><Trash2 size={15} aria-hidden="true" /> Supprimer</button>}
+      <button aria-label="Fermer" onClick={() => setSelLink(null)}><X size={15} aria-hidden="true" /></button></div>}
+    <div className="legend">{LV.map((l) => <span key={l.name}><i style={{ background: l.c }} />{l.name}</span>)}<span><Hourglass size={14} aria-hidden="true" />Fin de support</span>{compact && <span>Vue par emplacement : cliquez pour zoomer</span>}{(edges.length > 0 || drawn.length > 0) && <span><i className="ln y" />Chemin depuis Internet</span>}{drawn.length > 0 && <span><i className="ln" />Liaison tracée</span>}</div>
     <div className="dock">
       <button aria-label="Réduire" onClick={() => zoomAt(0.8)}><Minus size={18} /></button><span className="pct">{Math.round(c.z * 100)} %</span>
       <button aria-label="Agrandir" onClick={() => zoomAt(1.25)}><Plus size={18} /></button><button aria-label="Tout voir" title="Tout voir" onClick={() => setCam(null)}><Maximize size={18} /></button>

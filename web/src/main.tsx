@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck } from 'lucide-react';
-import { api, auth, token, Unauthorized, type Component, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
+import { api, auth, links as linksApi, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
 import { LV, levelOf, Tile } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
@@ -81,6 +81,8 @@ function App() {
   const [sources, setSources] = useState<Source[]>([]);
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [rules, setRules] = useState<Rules | null>(null);
+  const [links, setLinks] = useState<Link[]>([]);
+  const loadLinks = useCallback(() => { linksApi.list().then(setLinks, () => setLinks([])); }, []);
   const [err, setErr] = useState('');
   const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrcState] = useState(() => localStorage.getItem('patchscape.source') ?? ''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
 
@@ -95,6 +97,7 @@ function App() {
       api.vulnerabilities().then(setVulns, () => setVulns([]));
       api.feeds().then(setFeeds, () => setFeeds([]));
       api.rules().then(setRules, () => setRules(null));
+      linksApi.list().then(setLinks, () => setLinks([]));
     } catch (x) {
       if (x instanceof Unauthorized) { token.clear(); setAuthed(false); } else setErr('Le serveur ne répond pas : ' + (x as Error).message);
     } finally { setBusy(false); }
@@ -136,7 +139,7 @@ function App() {
       </div>}
       <main key={view}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
-        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} />}
+        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} />}
         {comps && view === 'sum' && <Summary list={list} vulns={vulns} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
         {comps && view === 'cve' && <CveView vulns={vulns} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}

@@ -36,7 +36,7 @@ func (a *server) write(do func(*http.Request, store.Author) (any, error)) http.H
 	})
 }
 
-var errRole = errors.New("your role cannot change declarations: ops, security or admin can")
+var errRole = errors.New("your role can only read: ops, security or admin can change declarations and links")
 
 type badRequest struct{ error }
 

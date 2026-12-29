@@ -165,6 +165,15 @@ export interface CpeName { part: 'a' | 'o' | 'h'; vendor: string; product: strin
 
 export interface ProductEvent { at: string; subject: string; name: string; action: 'created' | 'updated' | 'confirmed' | 'deleted'; data: { before?: Partial<ProductInput>; after?: Partial<ProductInput> } }
 
+export type LinkKind = 'http' | 'data' | 'queue' | 'admin' | 'other';
+export interface Link { id: number; from: number; to: number; kind: LinkKind; note: string; createdAt: string; createdBy: string }
+
+export const links = {
+  list: () => get<Link[]>('links'),
+  create: (l: { from: number; to: number; kind: LinkKind; note?: string }) => send<Link>('POST', 'links', l),
+  remove: (id: number) => send<unknown>('DELETE', `links/${id}`),
+};
+
 export const products = {
   list: () => get<Product[]>('products'),
   events: (id: number) => get<ProductEvent[]>(`products/${id}/events`),

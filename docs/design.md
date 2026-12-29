@@ -90,12 +90,12 @@ Exposure is detected on Kubernetes from Services, Ingresses and Gateway routes (
 | Step | Content | State |
 | --- | --- | --- |
 | 1. Base | Data model, Kubernetes collector, Trivy findings, API, packaging, local tasks | Written. Left: trial on a real cluster, first CI run. Node reports wait for the Inspector study |
-| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Exposure detected on Kubernetes, single sign-on with roles. Left: MCP, links |
+| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Exposure detected on Kubernetes, single sign-on with roles. Links drawn on the map, with their history; paths from Internet go on through them. Left: MCP |
 | 3. Decide and act | KEV, EPSS, triage, fix plan, Jira tickets, exceptions, audit export, context through the interface and MCP, MCP over HTTP | Started: KEV and EPSS downloaded daily, triage levels, reasons and deadlines in the API and the interface. Left: context (exposure, criticality), fix plan, Jira, exceptions, audit export |
 | 4. Declared products | Catalogue, version comparison, vendor advisories, end of support | Started: declarations with history and confirmation, CVEs from NVD by product, version comparison, products recognized from running images. Left: vendor advisories, end of support from endoflife.date, import from a file |
 | 5. Servers | Linux and Windows servers, cloud accounts | To do |
 
-Links between components have a direction and a type (web, authentication, data, administration). Exposure is already detected from Ingress, Gateway and LoadBalancer resources; the links drawn on the map will come from the same reading.
+Links between components have a direction and a type (HTTP, data, queue, administration, other). The paths from Internet to exposed components come from the exposure evidence (Ingress, Gateway, LoadBalancer). What an application calls behind them is not seen by any source: people with a writing role draw it on the map, every change is kept with its author, and a path from Internet goes on along these links. They change no triage level yet: that would be a rule of the triage, in configuration.
 
 ## Interface
 

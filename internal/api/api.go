@@ -67,6 +67,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	mux.HandleFunc("GET /api/v1/feeds", a.read(func(r *http.Request) (any, error) { return s.Feeds(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/triage", a.read(func(r *http.Request) (any, error) { return a.rules, nil }))
 	a.productRoutes(mux)
+	a.linkRoutes(mux)
 	// Browsers send the session cookie with every request: refuse changes
 	// that come from another site. Collectors send no such headers.
 	return http.NewCrossOriginProtection().Handler(mux)

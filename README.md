@@ -69,6 +69,8 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `POST /api/v1/products/{id}/confirm` | Confirm that the declared version is still the one in service |
 | `GET /api/v1/products/{id}/events` | Who changed a declaration, and how |
 | `GET /api/v1/cpe?q=` | Product names of the NVD dictionary, to declare a product |
+| `GET /api/v1/links`, `POST /api/v1/links`, `DELETE /api/v1/links/{id}` | Links drawn between components: who calls whom (writing: ops, security, admin) |
+| `GET /api/v1/links/events` | Who drew or removed a link, last 200 changes |
 | `GET /api/v1/sources` | Health and coverage of each source |
 | `GET /api/v1/feeds` | Health of the public feeds (KEV, EPSS) |
 | `GET /api/v1/triage` | Triage rules in force |
