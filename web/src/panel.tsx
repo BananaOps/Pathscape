@@ -1,8 +1,8 @@
 import { KINDS } from './map';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass } from 'lucide-react';
-import { api, type Component, type Finding, type Link } from './api';
+import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History } from 'lucide-react';
+import { api, context, type Component, type ContextEvent, type Finding, type Link } from './api';
 import { LV, LEVEL, REASON, SEVC, EXPO, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
@@ -39,7 +39,7 @@ export function fixesOf(findings: Finding[]): Fix[] {
 
 const ALL_REASONS = ['kev', 'epss', 'exposed', 'reached', 'exposure_unknown', 'critical', 'end_of_support', 'fix'];
 
-export function Panel({ c, close, goCve, links = [], names = new Map(), open }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void }) {
+export function Panel({ c, close, goCve, links = [], names = new Map(), open, canWrite = false, reload }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void; canWrite?: boolean; reload?: () => void }) {
   const mine = links.filter((l) => l.from === c.id || l.to === c.id);
   const [tab, setTab] = useState<'sum' | 'fix'>('sum');
   const [findings, setFindings] = useState<Finding[] | null>(null);
@@ -61,6 +61,7 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open }: 
   if (c.exposure === 'exposed') reasons.add('exposed');
   if (c.exposure === 'unknown') reasons.add('exposure_unknown');
   if (c.endOfSupport) reasons.add('end_of_support');
+  if (c.businessCritical) reasons.add('critical');
   const shown = ALL_REASONS.filter((r) => r !== (c.exposure === 'unknown' ? 'exposed' : 'exposure_unknown') && (r !== 'reached' || c.reached));
 
   return <>
@@ -84,6 +85,7 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open }: 
           <dt><Box size={16} aria-hidden="true" />Type</dt><dd>{c.kind}</dd>
           <dt><Plug size={16} aria-hidden="true" />Source</dt><dd>{c.source}</dd>
           <dt><Globe size={16} aria-hidden="true" />Exposition</dt><dd>{EXPO[c.exposure]}</dd>
+          <dt><Users size={16} aria-hidden="true" />Propriétaire</dt><dd>{c.owner || '–'}</dd>
           <dt><Clock size={16} aria-hidden="true" />Vérifié</dt><dd>{c.verified ? ago(c.verifiedAt) : 'non : la version en service n’a pas été scannée'}</dd>
           <dt><Bug size={16} aria-hidden="true" />Failles ouvertes</dt><dd>{n ? pl(n, 'CVE', 'CVE') : c.verified ? 'aucune' : 'inconnu'}</dd>
         </dl>
@@ -93,6 +95,7 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open }: 
           <ul className="vers lks">{mine.map((l) => { const other = l.from === c.id ? l.to : l.from; return <li key={l.id}>
             <button onClick={() => open?.(other)}>{l.from === c.id ? <>appelle <b>{names.get(other) ?? '?'}</b></> : <>appelé par <b>{names.get(other) ?? '?'}</b></>}</button>
             <small>{KINDS[l.kind]} · tracée par {l.createdBy}</small></li>; })}</ul></>}
+        <Ctx c={c} canWrite={canWrite} reload={reload} />
         <h3>Versions en service</h3>
         <ul className="vers">{[...new Set(c.versions)].map((v) => <li key={v}><code>{v}</code></li>)}</ul>
         {c.productFixes?.length > 0 && <><h3>Produits</h3>
@@ -119,4 +122,40 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open }: 
     </div>
     <div className="pf"><span className="muted">{c.exposure === 'unknown' ? 'Exposition inconnue : la règle de tri dit comment la compter.' : 'Exposition détectée par la source, à chaque collecte.'}</span></div>
   </>;
+}
+
+// What people know of the component: the business depends on it, its owner.
+// Writers change it here; every change is kept, with its author.
+function Ctx({ c, canWrite, reload }: { c: Component; canWrite: boolean; reload?: () => void }) {
+  const [owner, setOwner] = useState(c.owner);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [hist, setHist] = useState<ContextEvent[] | null>(null);
+  useEffect(() => { setOwner(c.owner); setHist(null); }, [c.id, c.owner]);
+  const save = async (ch: { critical?: boolean; owner?: string }) => {
+    setBusy(true); setErr('');
+    try { await context.set(c.id, ch); setHist(null); reload?.(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const showHist = () => (hist ? setHist(null) : context.events(c.id).then(setHist, (e: Error) => setErr(e.message)));
+  return <>
+    <h3>Contexte</h3>
+    {canWrite ? <div className="ctx">
+      <label className="sw"><input type="checkbox" checked={c.businessCritical} disabled={busy} onChange={(e) => save({ critical: e.target.checked })} /><span>Critique pour l’activité</span></label>
+      <form onSubmit={(e) => { e.preventDefault(); save({ owner }); }}>
+        <input value={owner} maxLength={200} placeholder="Équipe ou personne propriétaire" aria-label="Propriétaire" onChange={(e) => setOwner(e.target.value)} />
+        {owner.trim() !== c.owner && <button className="btn sm" disabled={busy}>Enregistrer</button>}
+      </form>
+    </div> : <p className="muted">{c.businessCritical ? 'Critique pour l’activité.' : 'Pas marqué critique.'} Les rôles ops, security et admin peuvent le changer.</p>}
+    {c.businessCritical && <p className="muted small">Un composant critique est trié comme un composant exposé.</p>}
+    {err && <p className="err">{err}</p>}
+    <button className="lnk" onClick={showHist}><History size={14} aria-hidden="true" /> {hist ? 'Masquer l’historique' : 'Historique du contexte'}</button>
+    {hist && (hist.length ? <ul className="hist">{hist.map((h, i) => <li key={i}><b>{h.name}</b>{h.via === 'mcp' && <span className="tag cyan">via MCP</span>} · {ago(h.at)} : {describe(h)}</li>)}</ul> : <p className="muted">Aucun changement.</p>)}
+  </>;
+}
+
+function describe(h: ContextEvent): string {
+  const a = h.data.before, b = h.data.after, out: string[] = [];
+  if (a.critical !== b.critical) out.push(b.critical ? 'marqué critique' : 'n’est plus critique');
+  if (a.owner !== b.owner) out.push(b.owner ? `propriétaire : ${b.owner}` : 'propriétaire retiré');
+  return out.join(', ');
 }

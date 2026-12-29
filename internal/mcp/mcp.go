@@ -36,6 +36,13 @@ type Getter interface {
 	Get(ctx context.Context, path string, out any) error
 }
 
+// Sender changes the context of the inventory, with the identity of the
+// person: only the server offers it, at /mcp, so each change is recorded as
+// coming through MCP.
+type Sender interface {
+	Send(ctx context.Context, method, path string, body, out any) error
+}
+
 // API reads a Patchscape server over HTTP.
 type API struct {
 	Server string // such as https://patchscape.example.org
@@ -158,7 +165,8 @@ func handle(ctx context.Context, g Getter, version string, req request) (any, *r
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": toolList()}, nil
+		_, canWrite := g.(Sender)
+		return map[string]any{"tools": toolList(canWrite)}, nil
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -168,7 +176,7 @@ func handle(ctx context.Context, g Getter, version string, req request) (any, *r
 			return nil, &rpcError{-32602, "invalid params"}
 		}
 		t, ok := tools[p.Name]
-		if !ok {
+		if _, canWrite := g.(Sender); !ok || (t.write && !canWrite) {
 			return nil, &rpcError{-32602, "unknown tool " + p.Name}
 		}
 		out, err := t.run(ctx, g, p.Arguments)
@@ -186,22 +194,28 @@ func handle(ctx context.Context, g Getter, version string, req request) (any, *r
 }
 
 type tool struct {
+	write       bool // changes the context: needs a Sender
 	description string
 	schema      map[string]any
 	run         func(context.Context, Getter, json.RawMessage) (any, error)
 }
 
-func toolList() []map[string]any {
+func toolList(canWrite bool) []map[string]any {
 	names := make([]string, 0, len(tools))
-	for n := range tools {
-		names = append(names, n)
+	for n, t := range tools {
+		if !t.write || canWrite {
+			names = append(names, n)
+		}
 	}
 	sort.Strings(names)
 	out := make([]map[string]any, 0, len(names))
 	for _, n := range names {
 		t := tools[n]
-		out = append(out, map[string]any{"name": n, "description": t.description, "inputSchema": t.schema,
-			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false}})
+		hints := map[string]any{"readOnlyHint": !t.write, "openWorldHint": false}
+		if t.write {
+			hints["destructiveHint"] = false
+		}
+		out = append(out, map[string]any{"name": n, "description": t.description, "inputSchema": t.schema, "annotations": hints})
 	}
 	return out
 }
@@ -255,13 +269,15 @@ type component struct {
 	CVEs         int        `json:"openCves"`
 	Verified     bool       `json:"verified"`
 	EndOfSupport bool       `json:"endOfSupport,omitempty"`
+	Critical     bool       `json:"businessCritical,omitempty"`
+	Owner        string     `json:"owner,omitempty"`
 	Products     []string   `json:"products,omitempty"`
 }
 
 func short(c store.Component) component {
 	out := component{ID: c.ID, Name: c.Name, Source: c.Source, Location: c.Location, Kind: c.Kind, Level: c.Level, Reasons: c.Reasons,
 		Deadline: c.Deadline, Exposure: c.Exposure, Reached: c.Reached, KEV: c.KEV, CVEs: c.Critical + c.High + c.Medium + c.Low + c.Unknown,
-		Verified: c.Verified, EndOfSupport: c.EndOfSupport}
+		Verified: c.Verified, EndOfSupport: c.EndOfSupport, Critical: c.BusinessCritical, Owner: c.Owner}
 	for _, f := range c.ProductFixes {
 		p := f.Name + " " + f.Version
 		if f.Fix != "" {
@@ -540,6 +556,53 @@ var tools = map[string]tool{
 				return nil, err
 			}
 			return map[string]any{"sources": sources, "feeds": feeds}, nil
+		},
+	},
+	"set_component_context": {
+		write:       true,
+		description: "Say whether the business depends on a component (critical), and who owns it. A critical component gets the same triage as an exposed one. Needs the role ops, security or admin; recorded with your name and the mention MCP. Confirm with the person before calling.",
+		schema: object(map[string]any{
+			"id":       map[string]any{"type": "integer", "description": "Id of the component, from list_components"},
+			"critical": map[string]any{"type": "boolean", "description": "The business depends on it"},
+			"owner":    str("Team or person who owns it; empty to clear"),
+		}, "id"),
+		run: func(ctx context.Context, g Getter, raw json.RawMessage) (any, error) {
+			p, err := args[struct {
+				ID       int64   `json:"id"`
+				Critical *bool   `json:"critical"`
+				Owner    *string `json:"owner"`
+			}](raw)
+			if err != nil {
+				return nil, err
+			}
+			if p.ID == 0 || (p.Critical == nil && p.Owner == nil) {
+				return nil, errors.New("give the id, and critical or owner")
+			}
+			var out map[string]any
+			err = g.(Sender).Send(ctx, http.MethodPut, fmt.Sprintf("/api/v1/components/%d/context", p.ID), map[string]any{"critical": p.Critical, "owner": p.Owner}, &out)
+			return out, err
+		},
+	},
+	"add_link": {
+		write:       true,
+		description: "Draw a link between two components: from calls to. Internet reaches what an exposed component calls, which can raise its triage. Needs the role ops, security or admin; recorded with your name and the mention MCP. Confirm with the person before calling.",
+		schema: object(map[string]any{
+			"from": map[string]any{"type": "integer", "description": "Id of the component that calls"},
+			"to":   map[string]any{"type": "integer", "description": "Id of the component called"},
+			"kind": str("What goes through the link", "http", "data", "queue", "admin", "other"),
+			"note": str("Why, in a few words"),
+		}, "from", "to", "kind"),
+		run: func(ctx context.Context, g Getter, raw json.RawMessage) (any, error) {
+			p, err := args[struct {
+				From, To   int64
+				Kind, Note string
+			}](raw)
+			if err != nil {
+				return nil, err
+			}
+			var out map[string]any
+			err = g.(Sender).Send(ctx, http.MethodPost, "/api/v1/links", map[string]any{"from": p.From, "to": p.To, "kind": p.Kind, "note": p.Note}, &out)
+			return out, err
 		},
 	},
 }

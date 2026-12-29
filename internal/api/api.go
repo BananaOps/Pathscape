@@ -69,6 +69,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	mux.HandleFunc("GET /api/v1/triage", a.read(func(r *http.Request) (any, error) { return a.rules, nil }))
 	a.productRoutes(mux)
 	a.linkRoutes(mux)
+	a.contextRoutes(mux)
 	a.digestRoutes(mux, au.PublicURL())
 	a.mcpRoutes(mux, mux)
 	// Browsers send the session cookie with every request: refuse changes

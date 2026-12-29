@@ -32,11 +32,12 @@ func (a *server) write(do func(*http.Request, store.Author) (any, error)) http.H
 		if !slices.ContainsFunc(id.Roles, func(x string) bool { return slices.Contains(writers, x) }) {
 			return nil, errRole
 		}
-		return do(r, store.Author{Subject: id.Subject, Name: id.Name})
+		via, _ := r.Context().Value(viaKey{}).(string)
+		return do(r, store.Author{Subject: id.Subject, Name: id.Name, Via: via})
 	})
 }
 
-var errRole = errors.New("your role can only read: ops, security or admin can change declarations and links")
+var errRole = errors.New("your role can only read: ops, security or admin can change declarations, links and context")
 
 type badRequest struct{ error }
 

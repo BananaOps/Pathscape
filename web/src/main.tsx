@@ -148,7 +148,7 @@ function App() {
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside className="panel" key="p" aria-label="Détail" initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
-      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} />
+      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={!!me?.roles.some((r) => ['ops', 'security', 'admin'].includes(r))} reload={load} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;
 }

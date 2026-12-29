@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/bananaops/patchscape/internal/auth"
@@ -82,11 +83,25 @@ type inProcess struct {
 }
 
 func (g inProcess) Get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	return g.Send(ctx, http.MethodGet, path, nil, out)
+}
+
+// Send changes the context, marked as coming through MCP.
+func (g inProcess) Send(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(context.WithValue(ctx, viaKey{}, "mcp"), method, path, rd)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", g.authorization)
+	req.Header.Set("Content-Type", "application/json")
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	g.h.ServeHTTP(rec, req)
 	if rec.status != http.StatusOK {

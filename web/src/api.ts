@@ -22,6 +22,8 @@ export interface Component {
   exposure: Exposure;
   exposedBy: string[];
   reached: boolean;
+  businessCritical: boolean;
+  owner: string;
   level: Level;
   reasons: string[];
   deadline: string | null;
@@ -177,6 +179,12 @@ export interface InventoryProduct { product: string; name: string; declared: boo
 
 export type LinkKind = 'http' | 'data' | 'queue' | 'admin' | 'other';
 export interface Link { id: number; from: number; to: number; kind: LinkKind; note: string; createdAt: string; createdBy: string; confirmedAt: string; confirmedBy: string }
+
+export interface ContextEvent { at: string; name: string; via: string; data: { before: { critical: boolean; owner: string }; after: { critical: boolean; owner: string } } }
+export const context = {
+  set: (id: number, c: { critical?: boolean; owner?: string }) => send<unknown>('PUT', `components/${id}/context`, c),
+  events: (id: number) => get<ContextEvent[]>(`components/${id}/context/events`),
+};
 
 export const links = {
   list: () => get<Link[]>('links'),

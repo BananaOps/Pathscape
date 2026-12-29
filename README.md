@@ -84,6 +84,7 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `POST /api/v1/products/{id}/confirm` | Confirm that the declared version is still the one in service |
 | `GET /api/v1/products/{id}/events` | Who changed a declaration, and how |
 | `GET /api/v1/cpe?q=` | Product names of the NVD dictionary, to declare a product |
+| `PUT /api/v1/components/{id}/context` | Critical for the business and owner of a component (ops, security, admin); `…/context/events` gives its history |
 | `POST /mcp` | MCP over HTTP, with an access token of the provider: see [Ask from Claude](#ask-from-claude-mcp) |
 | `GET /api/v1/digest` | The weekly summary: components by level, past their deadline, new findings of the week, end of support, five components to fix first, and its text |
 | `GET /api/v1/inventory` | Products in service, recognized in images or declared: each version with the components that run it, its open CVEs and the version that fixes them |
@@ -108,7 +109,7 @@ Once a week the server sends the state of the inventory to a channel: components
 
 ## Ask from Claude (MCP)
 
-The server answers MCP at `/mcp`: an assistant such as Claude Code can query the inventory with the rights of the person, and change nothing. Tools: `summary`, `list_components`, `component` (and its CVEs), `cve` (and what it touches), `products` (with end of support), `sources`.
+The server answers MCP at `/mcp`: an assistant such as Claude Code can query the inventory with the rights of the person. Tools that read: `summary`, `list_components`, `component` (and its CVEs), `cve` (and what it touches), `products` (with end of support), `sources`. Tools that change the context, for the roles ops, security and admin: `set_component_context` (critical for the business, owner) and `add_link`; each change is kept with the name of the person and the mention MCP, and over `/mcp` only: `patchscape mcp` (stdio) reads.
 
 It stays on OpenID Connect: the client sends an access token of your provider, checked like any other, and there is no token of Patchscape. A client without a token gets `401` with the address of the protected resource metadata (`/.well-known/oauth-protected-resource/mcp`, RFC 9728), which names your provider; it signs the person in there with OAuth 2.1 and PKCE, as MCP clients do.
 
@@ -127,9 +128,9 @@ Without network access to the server, `patchscape mcp` serves the same tools ove
 
 ## Known limits
 
-- Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
+- Exposure is detected on Kubernetes only. Criticality is set by people, in the detail of a component or through MCP. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
 - The server downloads the KEV catalogue, the EPSS file and the endoflife.date product list from the Internet every day; set mirrors or turn it off in the chart (`server.feeds`).
-- MCP reads only: context changes through MCP come later.
+- MCP cannot accept a risk nor remove a link: those stay in the interface.
 - NVD adds product data to new CVEs with a delay of days or weeks: a recent CVE of a declared product can be missing.
 - Roles are read; ops, security and admin can declare products, the other changes come next: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.

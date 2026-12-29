@@ -36,6 +36,7 @@ type LinkEvent struct {
 	LinkID int64           `json:"linkId" db:"link_id"`
 	Name   string          `json:"name" db:"name"`
 	Action string          `json:"action" db:"action"`
+	Via    string          `json:"via" db:"via"`
 	Data   json.RawMessage `json:"data" db:"data"`
 }
 
@@ -60,7 +61,7 @@ func linkEvent(ctx context.Context, tx pgx.Tx, l Link, by Author, action string)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO link_events (link_id, subject, name, action, data) VALUES ($1, $2, $3, $4, $5)`, l.ID, by.Subject, by.Name, action, b)
+	_, err = tx.Exec(ctx, `INSERT INTO link_events (link_id, subject, name, action, data, via) VALUES ($1, $2, $3, $4, $5, $6)`, l.ID, by.Subject, by.Name, action, b, by.Via)
 	return err
 }
 
@@ -137,7 +138,7 @@ func (s *Store) DeleteLink(ctx context.Context, id int64, by Author) error {
 
 // LinkEvents returns the last changes of links, most recent first.
 func (s *Store) LinkEvents(ctx context.Context, limit int) ([]LinkEvent, error) {
-	rows, err := s.pool.Query(ctx, `SELECT at, link_id, CASE WHEN name = '' THEN subject ELSE name END AS name, action, data
+	rows, err := s.pool.Query(ctx, `SELECT at, link_id, CASE WHEN name = '' THEN subject ELSE name END AS name, action, via, data
 		FROM link_events ORDER BY at DESC, id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err

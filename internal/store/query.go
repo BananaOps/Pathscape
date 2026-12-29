@@ -17,8 +17,11 @@ type Component struct {
 	Exposure  string   `json:"exposure" db:"exposure"`
 	ExposedBy []string `json:"exposedBy" db:"exposed_by"`
 	// Reached: Internet reaches it through links drawn by people.
-	Reached  bool     `json:"reached" db:"reached"`
-	Versions []string `json:"versions" db:"versions"`
+	Reached bool `json:"reached" db:"reached"`
+	// Context given by people: the business depends on it, its owner.
+	BusinessCritical bool     `json:"businessCritical" db:"business_critical"`
+	Owner            string   `json:"owner" db:"owner"`
+	Versions         []string `json:"versions" db:"versions"`
 	// Products recognized in the component, as "name version".
 	Products     []string  `json:"products" db:"products"`
 	EndOfSupport bool      `json:"endOfSupport" db:"end_of_support"`
@@ -45,6 +48,7 @@ type Component struct {
 const componentsSQL = `
 	SELECT c.id, s.name AS source, c.name, c.kind, c.location, c.exposure, c.exposed_by, c.last_seen,
 		EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached,
+		coalesce(x.critical, false) AS business_critical, coalesce(x.owner, '') AS owner,
 		coalesce((SELECT array_agg(t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL AND t.product = ''), '{}') AS versions,
 		coalesce((SELECT array_agg(t.name || ' ' || t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL AND t.product <> ''), '{}') AS products,
 		coalesce((SELECT bool_or(t.end_of_support OR coalesce(ts.eol, false)) FROM targets t LEFT JOIN target_support ts ON ts.target_id = t.id WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS end_of_support,
@@ -53,6 +57,7 @@ const componentsSQL = `
 		coalesce(n.critical, 0) AS critical, coalesce(n.high, 0) AS high, coalesce(n.medium, 0) AS medium,
 		coalesce(n.low, 0) AS low, coalesce(n.unknown, 0) AS unknown
 	FROM components c JOIN sources s ON s.id = c.source_id
+	LEFT JOIN component_context x ON x.component_id = c.id
 	LEFT JOIN (
 		-- A vulnerability counts once for each component, at its worst severity.
 		SELECT component_id, count(*) FILTER (WHERE worst = 1) AS critical, count(*) FILTER (WHERE worst = 2) AS high,
@@ -96,6 +101,7 @@ type Finding struct {
 	EndOfSupport  bool       `json:"-" db:"end_of_support"`
 	Exposure      string     `json:"exposure" db:"exposure"`
 	Reached       bool       `json:"reached" db:"reached"`
+	Critical      bool       `json:"businessCritical" db:"business_critical"`
 	// Filled from the triage rules, not stored.
 	Level    string     `json:"level" db:"-"`
 	Reasons  []string   `json:"reasons" db:"-"`
@@ -105,7 +111,8 @@ type Finding struct {
 const findingsSQL = `
 	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, t.product, v.id AS vulnerability, v.title, v.link,
 		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen,
-		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, (t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached
+		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, (t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached,
+		coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false) AS business_critical
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
 	LEFT JOIN target_support ts ON ts.target_id = t.id
 	JOIN vulnerabilities v ON v.id = f.vulnerability_id
@@ -181,6 +188,7 @@ type Vulnerability struct {
 	// The widest exposure among the components it reaches.
 	Exposure string `json:"exposure" db:"exposure"`
 	Reached  bool   `json:"reached" db:"reached"`
+	Critical bool   `json:"businessCritical" db:"business_critical"`
 	// Filled from the triage rules, not stored.
 	Level   string   `json:"level" db:"-"`
 	Reasons []string `json:"reasons" db:"-"`
@@ -196,7 +204,8 @@ func (s *Store) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
 			k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, coalesce(k.ransomware, false) AS ransomware,
 			e.score::float8 AS epss, e.percentile::float8 AS epss_percentile,
 			CASE WHEN bool_or(c.exposure = 'exposed') THEN 'exposed' WHEN bool_or(c.exposure = 'unknown') THEN 'unknown' ELSE 'internal' END AS exposure,
-			bool_or(EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id)) AS reached
+			bool_or(EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id)) AS reached,
+			bool_or(coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false)) AS business_critical
 		FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
 		JOIN vulnerabilities v ON v.id = f.vulnerability_id
 		LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id

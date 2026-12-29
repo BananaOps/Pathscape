@@ -46,7 +46,12 @@ func (p Product) Key() nvd.Product {
 }
 
 // Author is who changes a declaration.
-type Author struct{ Subject, Name string }
+type Author struct {
+	Subject, Name string
+	// Via is how the change came: empty for the interface, "mcp" for an
+	// assistant.
+	Via string
+}
 
 // label is how a person is shown: their name, or their subject.
 func (a Author) label() string {
