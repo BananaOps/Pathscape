@@ -2,8 +2,8 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box } from 'lucide-react';
-import { api, token, Unauthorized, type Component, type Feed, type Rules, type Source, type Vulnerability } from './api';
+import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn } from 'lucide-react';
+import { api, auth, token, Unauthorized, type Component, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
 import { LV, levelOf, Tile } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
@@ -26,19 +26,25 @@ function readHash(): { view: View; sel: number | null; cve: string } {
   return { view, sel: view !== 'cve' && a ? Number(a) || null : null, cve: view === 'cve' && a ? decodeURIComponent(a) : '' };
 }
 
-function Login({ done }: { done: () => void }) {
+function Login({ done }: { done: (m: Me) => void }) {
   const [t, setT] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [cfg, setCfg] = useState<{ sso: boolean; token: boolean } | null>(null);
+  useEffect(() => { auth.config().then(setCfg, () => setErr('Serveur injoignable.')); }, []);
   const send = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr('');
-    try { await api.check(t.trim()); token.set(t.trim()); done(); } catch (x) { setErr(x instanceof Unauthorized ? 'Jeton refusé.' : 'Serveur injoignable.'); } finally { setBusy(false); }
+    try { const m = await api.check(t.trim()); token.set(t.trim()); done(m); } catch (x) { setErr(x instanceof Unauthorized ? 'Jeton refusé.' : 'Serveur injoignable.'); } finally { setBusy(false); }
   };
+  const sso = () => { location.href = '/auth/login?next=' + encodeURIComponent('/' + location.hash); };
   return <div className="login"><form className="card" onSubmit={send}>
     <div className="brand dark"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
     <p>L’inventaire liste des failles non corrigées : sa lecture demande une authentification.</p>
-    <label>Jeton de lecture<input type="password" autoComplete="current-password" value={t} onChange={(e) => setT(e.target.value)} autoFocus required /></label>
+    {cfg?.sso && <button type="button" className="btn" onClick={sso} autoFocus><LogIn size={18} aria-hidden="true" />Se connecter avec le compte de l’entreprise</button>}
+    {cfg?.token && <>
+      {cfg.sso && <small className="or">ou, pour un essai</small>}
+      <label>Jeton de lecture<input type="password" autoComplete="current-password" value={t} onChange={(e) => setT(e.target.value)} autoFocus={!cfg.sso} required /></label>
+      <button className={'btn' + (cfg.sso ? ' sec' : '')} disabled={busy || !t.trim()}><KeyRound size={18} aria-hidden="true" />Entrer</button>
+    </>}
     {err && <p className="err">{err}</p>}
-    <button className="btn" disabled={busy || !t.trim()}><KeyRound size={18} aria-hidden="true" />Entrer</button>
-    <small>La connexion unique (OpenID Connect) remplacera ce jeton.</small>
   </form></div>;
 }
 
@@ -58,7 +64,15 @@ function GlobalSearch({ list, vulns, open, cve }: { list: Component[]; vulns: Vu
 }
 
 function App() {
-  const [authed, setAuthed] = useState(!!token.get());
+  // null while checking for a session or a stored token.
+  const [me, setMe] = useState<Me | null | false>(null);
+  const authed = !!me;
+  const setAuthed = (v: boolean) => { if (!v) setMe(false); };
+  useEffect(() => { api.me().then(setMe, (x) => { if (x instanceof Unauthorized) token.clear(); setMe(false); }); }, []);
+  const logout = async () => {
+    if (me && me.via === 'session') { location.href = await auth.logout(); return; }
+    token.clear(); setMe(false);
+  };
   const [route, setRoute] = useState(readHash);
   const [comps, setComps] = useState<Component[] | null>(null);
   const [vulns, setVulns] = useState<Vulnerability[] | null>(null);
@@ -92,7 +106,8 @@ function App() {
   const places = useMemo(() => [...new Set(all.filter((c) => !src || c.source === src).map((c) => c.location))].sort(), [all, src]);
   const srcs = useMemo(() => [...new Set(all.map((c) => c.source))].sort(), [all]);
 
-  if (!authed) return <Login done={() => setAuthed(true)} />;
+  if (me === null) return <div className="login"><p className="muted">Chargement…</p></div>;
+  if (!me) return <Login done={setMe} />;
   const { view, sel } = route, cur = sel != null ? all.find((c) => c.id === sel) : undefined;
   const open = (id: number) => nav(view === 'cve' ? 'list' : view, id), goCve = (id: string) => nav('cve', id);
   const badge: Partial<Record<View, number>> = { list: all.length, cve: vulns?.length };
@@ -101,7 +116,7 @@ function App() {
     <aside className="nav"><div className="brand"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
       <nav aria-label="Vues">{VIEWS.map(([id, n, I]) => <button key={id} title={n} aria-current={view === id ? 'page' : undefined} onClick={() => nav(id)}>{view === id && <motion.span layoutId="tab" className="tab" transition={spring} />}<I size={20} aria-hidden="true" /><b>{n}</b>{badge[id] !== undefined && <em><NumberFlow value={badge[id]!} /></em>}</button>)}</nav>
       <div className="stt"><p>Sources</p>{sources.slice(0, 5).map((s) => <div key={s.name}><Plug size={16} aria-hidden="true" /><span>{s.name}<small>{s.status ?? 'aucun rapport'}</small></span></div>)}</div>
-      <button className="col1" onClick={() => { token.clear(); setAuthed(false); }}><LogOut size={19} aria-hidden="true" /><b>Se déconnecter</b></button>
+      <button className="col1" onClick={logout} title={me.email || me.name}><LogOut size={19} aria-hidden="true" /><b>Se déconnecter<small className="who">{me.name}</small></b></button>
       <button className="col1" onClick={() => setSlim(!slim)} aria-label={slim ? 'Déplier le menu' : 'Replier le menu'}><PanelLeft size={19} aria-hidden="true" /><b>Replier</b></button>
     </aside>
     <div className="main">

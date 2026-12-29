@@ -108,15 +108,34 @@ export const token = {
   clear: () => sessionStorage.removeItem(KEY),
 };
 
+export interface Me {
+  subject: string;
+  name: string;
+  email?: string;
+  roles: string[];
+  via: 'session' | 'token' | 'read-token';
+}
+
+// Without a token, the session cookie of single sign-on is sent.
 async function get<T>(path: string, t = token.get()): Promise<T> {
-  const res = await fetch('/api/v1/' + path, { headers: { Authorization: 'Bearer ' + t } });
+  const res = await fetch('/api/v1/' + path, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
   if (res.status === 401) throw new Unauthorized();
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.json() as Promise<T>;
 }
 
+export const auth = {
+  config: async (): Promise<{ sso: boolean; token: boolean }> => (await fetch('/auth/config')).json(),
+  // Ends the session here, then at the provider.
+  logout: async (): Promise<string> => {
+    const res = await fetch('/auth/logout', { method: 'POST' });
+    return res.ok ? ((await res.json()) as { redirect: string }).redirect : '/';
+  },
+};
+
 export const api = {
-  check: (t: string) => get<Source[]>('sources', t),
+  check: (t: string) => get<Me>('me', t),
+  me: () => get<Me>('me'),
   components: () => get<Component[]>('components'),
   findings: (id: number) => get<Finding[]>(`components/${id}/findings`),
   vulnerabilities: () => get<Vulnerability[]>('vulnerabilities'),

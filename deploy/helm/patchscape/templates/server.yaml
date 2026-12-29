@@ -25,7 +25,31 @@ spec:
             - name: PATCHSCAPE_DATABASE_URL
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: database-url } }
             - name: PATCHSCAPE_READ_TOKEN
-              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: read-token } }
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: read-token, optional: true } }
+            {{- with .Values.server.oidc }}
+            {{- if .issuer }}
+            - name: PATCHSCAPE_OIDC_ISSUER
+              value: {{ .issuer | quote }}
+            - name: PATCHSCAPE_OIDC_CLIENT_ID
+              value: {{ required "server.oidc.clientId is required" .clientId | quote }}
+            - name: PATCHSCAPE_OIDC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: oidc-client-secret, optional: true } }
+            - name: PATCHSCAPE_PUBLIC_URL
+              value: {{ required "server.oidc.publicUrl is required" .publicUrl | quote }}
+            - name: PATCHSCAPE_OIDC_ROLES_CLAIM
+              value: {{ .rolesClaim | default "groups" | quote }}
+            - name: PATCHSCAPE_OIDC_ROLES
+              value: {{ include "patchscape.roles" .roles | quote }}
+            {{- with .audience }}
+            - name: PATCHSCAPE_OIDC_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .sessionTtl }}
+            - name: PATCHSCAPE_SESSION_TTL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.server.feeds }}
             {{- if not .enabled }}
             - name: PATCHSCAPE_FEEDS

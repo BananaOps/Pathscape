@@ -39,12 +39,15 @@ Three kinds of callers, three ways in:
 
 Single sign-on uses OpenID Connect, so any provider works: Entra ID, Keycloak, Google, Okta, Dex.
 
-- The interface uses the authorization code flow with PKCE. The session lives in PostgreSQL, in an `HttpOnly`, `SameSite=Lax` cookie: no other store.
+- The interface uses the authorization code flow with PKCE, state and nonce. The session lives in PostgreSQL, only its hash stored, behind an `HttpOnly`, `SameSite=Lax` cookie: no other store. Roles are read at sign-in and kept for the session (12 hours by default).
+- Discovery happens at the first sign-in, so the server starts while the provider is down.
+- Requests that change something are refused when the browser says they come from another site (`http.CrossOriginProtection`).
+- Groups that only the user info endpoint gives are read there. Entra ID leaves out the groups of an account in too many of them: the sign-in is refused with the reason, and application roles are the answer.
 - The API and the MCP server accept a bearer access token from the same provider, checked against its keys, issuer and audience.
 - Roles come from a group claim, mapped in configuration: `reader` (read), `ops` (context, tickets), `security` (accepts risks, sets triage rules), `admin` (sources). A user with no mapped group is refused.
 - Every change records the subject of the person who made it, in `finding_events` or its equivalent.
-- The shared read token stays for local trials. In production it is off unless configuration turns it on.
-- Planned dependencies: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2`.
+- The shared read token stays for local trials. It is on only when `read-token` is in the secret.
+- Dependencies: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2`.
 
 ## MCP server
 
@@ -87,7 +90,7 @@ Exposure is detected on Kubernetes from Services, Ingresses and Gateway routes (
 | Step | Content | State |
 | --- | --- | --- |
 | 1. Base | Data model, Kubernetes collector, Trivy findings, API, packaging, local tasks | Written. Left: trial on a real cluster, first CI run. Node reports wait for the Inspector study |
-| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Exposure detected on Kubernetes. Left: single sign-on, MCP, links |
+| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Exposure detected on Kubernetes, single sign-on with roles. Left: MCP, links |
 | 3. Decide and act | KEV, EPSS, triage, fix plan, Jira tickets, exceptions, audit export, context through the interface and MCP, MCP over HTTP | Started: KEV and EPSS downloaded daily, triage levels, reasons and deadlines in the API and the interface. Left: context (exposure, criticality), fix plan, Jira, exceptions, audit export |
 | 4. Declared products | Catalogue, version comparison, vendor advisories, end of support | To do |
 | 5. Servers | Linux and Windows servers, cloud accounts | To do |

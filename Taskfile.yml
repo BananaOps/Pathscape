@@ -13,6 +13,9 @@ vars:
   SERVER: http://{{.LISTEN}}
   READ_TOKEN: local-read-token
   DEMO_TOKEN: local-demo-token
+  SSO_CONTAINER: patchscape-dev-sso
+  SSO_PORT: '{{.PATCHSCAPE_DEV_SSO_PORT | default "8081"}}'
+  SSO_ISSUER: http://127.0.0.1:{{.SSO_PORT}}/realms/patchscape
 
 env:
   PATCHSCAPE_DATABASE_URL: "{{.DEV_DATABASE_URL}}"
@@ -112,6 +115,33 @@ tasks:
   serve:
     desc: Run the server and the interface on {{.SERVER}}, read token "{{.READ_TOKEN}}"
     deps: [db:up, web:build]
+    cmds:
+      - go run ./cmd/patchscape serve
+
+  sso:up:
+    desc: "Start a local Keycloak on port {{.SSO_PORT}} with a sample realm: users ada (security), bob (reader), eve (no role), password = name"
+    status:
+      - docker inspect -f '{{"{{"}}.State.Running{{"}}"}}' {{.SSO_CONTAINER}} | grep -q true
+    cmds:
+      - docker rm -f {{.SSO_CONTAINER}} >/dev/null 2>&1 || true
+      - docker run -d --name {{.SSO_CONTAINER}} -p 127.0.0.1:{{.SSO_PORT}}:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin -v "$PWD/testdata/keycloak:/opt/keycloak/data/import:ro,z" quay.io/keycloak/keycloak:26.8.4 start-dev --import-realm >/dev/null
+      - for i in $(seq 90); do curl -sf {{.SSO_ISSUER}}/.well-known/openid-configuration >/dev/null && exit 0; sleep 2; done; echo "Keycloak did not start" >&2; exit 1
+
+  sso:down:
+    desc: Remove the local Keycloak
+    cmds:
+      - docker rm -f {{.SSO_CONTAINER}}
+
+  serve:sso:
+    desc: Run the server with single sign-on through the local Keycloak, on {{.SERVER}}
+    deps: [db:up, web:build, sso:up]
+    env:
+      PATCHSCAPE_OIDC_ISSUER: "{{.SSO_ISSUER}}"
+      PATCHSCAPE_OIDC_CLIENT_ID: patchscape
+      PATCHSCAPE_OIDC_CLIENT_SECRET: local-sso-secret
+      PATCHSCAPE_PUBLIC_URL: "{{.SERVER}}"
+      PATCHSCAPE_OIDC_ROLES: security=patchscape-security,reader=patchscape-readers
+      PATCHSCAPE_READ_TOKEN: ""
     cmds:
       - go run ./cmd/patchscape serve
 

@@ -4,8 +4,31 @@ image:
 
 server:
   enabled: true
-  # Secret with two keys: database-url and read-token.
+  # Secret with the keys database-url, oidc-client-secret (single sign-on) and,
+  # for a trial only, read-token: a shared token that opens the read API.
   existingSecret: ""
+  # Single sign-on with OpenID Connect: on when issuer is set.
+  oidc:
+    # Entra ID: https://login.microsoftonline.com/<tenant>/v2.0
+    # Keycloak: https://<host>/realms/<realm>
+    issuer: ""
+    clientId: ""
+    # Address of Patchscape in a browser. Register <publicUrl>/auth/callback
+    # as redirect address, and <publicUrl>/ as post-logout address.
+    publicUrl: ""
+    # Claim that holds groups or roles: "roles" for Entra ID application
+    # roles, "groups" for a Keycloak group mapper, "realm_access.roles".
+    rolesClaim: groups
+    # Groups or roles of the provider for each Patchscape role. A person with
+    # none of them is refused. Entra ID gives group object identifiers.
+    roles:
+      reader: []
+      ops: []
+      security: []
+      admin: []
+    # Audience of access tokens sent by scripts and MCP clients. Default: clientId.
+    audience: ""
+    sessionTtl: 12h
   # Triage rules: thresholds and deadlines. Empty: the built-in defaults,
   # shown by GET /api/v1/triage. Example:
   #   epssThreshold: 0.1

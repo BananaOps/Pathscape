@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bananaops/patchscape/internal/auth"
 	"github.com/bananaops/patchscape/internal/collector"
 	"github.com/bananaops/patchscape/internal/feeds"
 	"github.com/bananaops/patchscape/internal/ingest"
@@ -29,8 +30,11 @@ type env struct {
 	now   time.Time
 }
 
-// setup needs an empty database that the test may erase.
-func setup(t *testing.T) *env {
+// setup needs an empty database that the test may erase. The read token is
+// "reader".
+func setup(t *testing.T) *env { t.Helper(); return setupWith(t, auth.Config{}) }
+
+func setupWith(t *testing.T, cfg auth.Config) *env {
 	t.Helper()
 	url := os.Getenv("PATCHSCAPE_TEST_DATABASE_URL")
 	if url == "" {
@@ -62,7 +66,18 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(s, slog.New(slog.NewTextHandler(io.Discard, nil)), "reader", triage.Default()))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var h http.Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	cfg.ReadToken = "reader"
+	if cfg.PublicURL == "self" {
+		cfg.PublicURL = srv.URL
+	}
+	au, err := auth.New(cfg, s, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = New(s, log, au, triage.Default())
 	t.Cleanup(srv.Close)
 	return &env{t, srv.URL, token, db, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }

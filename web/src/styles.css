@@ -92,3 +92,4 @@ header{flex-wrap:wrap;padding:10px 14px;gap:8px}h1{font-size:16.5px}.kpi:last-ch
 .tr{grid-template-columns:minmax(220px,1.6fr) 1fr .9fr 1fr 1fr 1.2fr .7fr}
 .gz small{margin-top:6px}
 .via li{font-size:13px;line-height:1.4;word-break:break-word}
+.login .or{text-align:center;color:var(--mut)}.col1 b small.who{display:block;text-align:left;font-weight:400;font-size:12px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

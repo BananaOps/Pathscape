@@ -4,8 +4,6 @@ package api
 import (
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bananaops/patchscape/internal/auth"
 	"github.com/bananaops/patchscape/internal/ingest"
 	"github.com/bananaops/patchscape/internal/store"
 	"github.com/bananaops/patchscape/internal/triage"
@@ -24,17 +23,19 @@ import (
 const maxReport = 256 << 20
 
 type server struct {
-	store     *store.Store
-	log       *slog.Logger
-	readToken string
-	rules     triage.Rules
+	store *store.Store
+	log   *slog.Logger
+	auth  *auth.Auth
+	rules triage.Rules
 }
 
-// New returns the handler. The inventory lists unpatched flaws, so reading it
-// always requires readToken: an empty token closes the read API.
-func New(s *store.Store, log *slog.Logger, readToken string, rules triage.Rules) http.Handler {
-	a := &server{s, log, readToken, rules}
+// New returns the handler. The inventory lists unpatched flaws, so every read
+// needs an identity with a role.
+func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules) http.Handler {
+	a := &server{s, log, au, rules}
 	mux := http.NewServeMux()
+	au.Routes(mux)
+	mux.HandleFunc("GET /api/v1/me", a.read(func(r *http.Request) (any, error) { return r.Context().Value(identityKey{}), nil }))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -63,8 +64,12 @@ func New(s *store.Store, log *slog.Logger, readToken string, rules triage.Rules)
 	mux.HandleFunc("GET /api/v1/sources", a.read(func(r *http.Request) (any, error) { return s.Sources(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/feeds", a.read(func(r *http.Request) (any, error) { return s.Feeds(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/triage", a.read(func(r *http.Request) (any, error) { return a.rules, nil }))
-	return mux
+	// Browsers send the session cookie with every request: refuse changes
+	// that come from another site. Collectors send no such headers.
+	return http.NewCrossOriginProtection().Handler(mux)
 }
+
+type identityKey struct{}
 
 func bearer(r *http.Request) string {
 	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -75,13 +80,21 @@ func bearer(r *http.Request) string {
 }
 
 func (a *server) read(get func(*http.Request) (any, error)) http.HandlerFunc {
-	want := sha256.Sum256([]byte(a.readToken))
 	return func(w http.ResponseWriter, r *http.Request) {
-		got := sha256.Sum256([]byte(bearer(r)))
-		if a.readToken == "" || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-			fail(w, http.StatusUnauthorized, "missing or invalid token")
+		id, err := a.auth.Identify(r)
+		switch {
+		case errors.Is(err, auth.ErrForbidden):
+			fail(w, http.StatusForbidden, err.Error())
+			return
+		case err != nil:
+			a.log.Error("identify", "error", err)
+			fail(w, http.StatusServiceUnavailable, "identity provider unavailable")
+			return
+		case id == nil:
+			fail(w, http.StatusUnauthorized, "missing or invalid credentials")
 			return
 		}
+		r = r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
 		v, err := get(r)
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, http.StatusNotFound, "not found")

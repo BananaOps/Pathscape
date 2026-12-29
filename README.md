@@ -35,7 +35,7 @@ You need a PostgreSQL database and Trivy Operator. No image is published yet: bu
 ```sh
 kubectl create namespace patchscape
 kubectl -n patchscape create secret generic patchscape-server \
-  --from-literal=database-url='postgres://…' --from-literal=read-token="$(openssl rand -hex 32)"
+  --from-literal=database-url='postgres://…' --from-literal=oidc-client-secret='…'
 helm -n patchscape install patchscape deploy/helm/patchscape --set image.repository=<your image> \
   --set server.existingSecret=patchscape-server --set collector.existingSecret=patchscape-collector
 kubectl -n patchscape create secret generic patchscape-collector \
@@ -46,10 +46,20 @@ The collector runs every six hours. To run it now: `kubectl -n patchscape create
 
 To add a cluster, install the chart there with `server.enabled=false` and `collector.serverUrl`, using HTTPS.
 
+### Single sign-on
+
+Any OpenID Connect provider works. Register a confidential client with the redirect address `<public url>/auth/callback` and the post-logout address `<public url>/`, put its secret in the server secret under `oidc-client-secret`, and set `server.oidc` in the chart. Patchscape roles: `reader`, `ops`, `security`, `admin`. A person whose groups map to none of them is refused. Remove `read-token` from the secret once sign-on works.
+
+- **Entra ID.** Issuer `https://login.microsoftonline.com/<tenant>/v2.0`. Prefer application roles: declare `reader`, `security`… on the app registration, assign them to groups, set `rolesClaim: roles` and map each role to itself (`roles: { reader: [reader], security: [security] }`). With the `groups` claim instead, Entra ID gives group object identifiers, and leaves the claim out for an account in more than 200 groups: Patchscape then refuses the sign-in and says why. For scripts and MCP clients, expose an API on the app, set `accessTokenAcceptedVersion` to 2 in its manifest and `audience` to its application ID URI.
+- **Keycloak.** Issuer `https://<host>/realms/<realm>`. Add a "Group Membership" mapper to the client, claim `groups`, full path off, in the ID token, and map group names. Realm roles work too with `rolesClaim: realm_access.roles`, if they are added to the ID token. For scripts, add an audience mapper that puts the client in access tokens.
+
+`task serve:sso` runs the whole flow locally against a Keycloak in Docker, with sample users `ada` (security), `bob` (reader) and `eve` (no role); the password is the name.
+
 ## API
 
 | Request | Answer |
 | --- | --- |
+| `GET /api/v1/me` | Who is signed in, and with which roles |
 | `GET /api/v1/components` | Components, triage level, reasons and deadline, open vulnerabilities by severity and by level, last verification |
 | `GET /api/v1/components/{id}/findings` | Open findings of a component |
 | `GET /api/v1/vulnerabilities` | Open vulnerabilities, with triage level, KEV, EPSS, worst severity and the number of components they reach |
@@ -63,7 +73,7 @@ To add a cluster, install the chart there with `server.enabled=false` and `colle
 
 - Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
 - The server downloads the KEV catalogue and the EPSS file from the Internet every day; set a mirror or turn it off in the chart (`server.feeds`).
-- One shared read token. Single sign-on (OpenID Connect) and roles come with the web interface: see [Access](docs/design.md#access).
+- Roles are read but every role can only read for now: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.
 - Trivy Operator settings that hide findings, such as a severity filter, hide them here too.
 

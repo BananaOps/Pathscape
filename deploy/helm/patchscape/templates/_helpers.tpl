@@ -28,3 +28,10 @@ securityContext:
 {{- range $k, $v := . }}{{- $out = append $out (printf "%s=%s" $k $v) }}{{- end }}
 {{- join "," $out }}
 {{- end }}
+
+{{/* Role mapping as "role=group,…". */}}
+{{- define "patchscape.roles" -}}
+{{- $out := list }}
+{{- range $role, $groups := . }}{{- range $groups }}{{- $out = append $out (printf "%s=%s" $role .) }}{{- end }}{{- end }}
+{{- join "," $out }}
+{{- end }}

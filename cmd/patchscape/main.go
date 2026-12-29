@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bananaops/patchscape/internal/api"
+	"github.com/bananaops/patchscape/internal/auth"
 	"github.com/bananaops/patchscape/internal/collector"
 	"github.com/bananaops/patchscape/internal/feeds"
 	"github.com/bananaops/patchscape/internal/store"
@@ -29,7 +30,16 @@ const usage = `Usage: patchscape <command>
 
 Environment:
   PATCHSCAPE_DATABASE_URL   PostgreSQL address (serve, source)
-  PATCHSCAPE_READ_TOKEN     token that opens the read API (serve)
+  PATCHSCAPE_READ_TOKEN     shared token that opens the read API, for trials (serve)
+  PATCHSCAPE_OIDC_ISSUER    OpenID Connect provider; turns on single sign-on (serve)
+  PATCHSCAPE_OIDC_CLIENT_ID, PATCHSCAPE_OIDC_CLIENT_SECRET
+                            client registered at the provider (serve)
+  PATCHSCAPE_PUBLIC_URL     address of Patchscape in a browser, such as https://patchscape.example.org (serve)
+  PATCHSCAPE_OIDC_ROLES     roles of each group, as "reader=<group>,security=<group>"; roles are
+                            reader, ops, security and admin (serve)
+  PATCHSCAPE_OIDC_ROLES_CLAIM claim that holds the groups: groups (default), roles, realm_access.roles (serve)
+  PATCHSCAPE_OIDC_AUDIENCE  audience of access tokens sent by scripts, the client by default (serve)
+  PATCHSCAPE_SESSION_TTL    length of a session, 12h by default (serve)
   PATCHSCAPE_LISTEN         address to listen on, :8080 by default (serve)
   PATCHSCAPE_SOURCE_TOKEN   token of the source (collect; optional for source)
   PATCHSCAPE_SERVER         address of the server (collect)
@@ -95,9 +105,23 @@ func open(ctx context.Context) (*store.Store, error) {
 }
 
 func serve(ctx context.Context, log *slog.Logger) error {
-	token, err := env("PATCHSCAPE_READ_TOKEN")
+	roleMap, err := auth.ParseRoleMap(os.Getenv("PATCHSCAPE_OIDC_ROLES"))
 	if err != nil {
 		return err
+	}
+	cfg := auth.Config{
+		Issuer: os.Getenv("PATCHSCAPE_OIDC_ISSUER"), ClientID: os.Getenv("PATCHSCAPE_OIDC_CLIENT_ID"),
+		ClientSecret: os.Getenv("PATCHSCAPE_OIDC_CLIENT_SECRET"), PublicURL: os.Getenv("PATCHSCAPE_PUBLIC_URL"),
+		Audience: os.Getenv("PATCHSCAPE_OIDC_AUDIENCE"), RolesClaim: os.Getenv("PATCHSCAPE_OIDC_ROLES_CLAIM"),
+		RoleMap: roleMap, ReadToken: os.Getenv("PATCHSCAPE_READ_TOKEN"),
+	}
+	if v := os.Getenv("PATCHSCAPE_SESSION_TTL"); v != "" {
+		if cfg.SessionTTL, err = time.ParseDuration(v); err != nil {
+			return fmt.Errorf("PATCHSCAPE_SESSION_TTL: %w", err)
+		}
+	}
+	if cfg.Issuer == "" && cfg.ReadToken == "" {
+		return errors.New("set PATCHSCAPE_OIDC_ISSUER for single sign-on, or PATCHSCAPE_READ_TOKEN for a trial: nobody could read")
 	}
 	rules, err := triage.Load(os.Getenv("PATCHSCAPE_TRIAGE_RULES"))
 	if err != nil {
@@ -108,6 +132,10 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer s.Close()
+	au, err := auth.New(cfg, s, log)
+	if err != nil {
+		return err
+	}
 	if os.Getenv("PATCHSCAPE_FEEDS") != "off" {
 		go feedLoop(ctx, s, log)
 	}
@@ -119,8 +147,8 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	apiHandler, mux := api.New(s, log, token, rules), http.NewServeMux()
-	for _, p := range []string{"/api/", "/healthz", "/readyz"} {
+	apiHandler, mux := api.New(s, log, au, rules), http.NewServeMux()
+	for _, p := range []string{"/api/", "/auth/", "/healthz", "/readyz"} {
 		mux.Handle(p, apiHandler)
 	}
 	mux.Handle("/", api.Static(dist))
