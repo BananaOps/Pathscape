@@ -91,3 +91,4 @@ header{flex-wrap:wrap;padding:10px 14px;gap:8px}h1{font-size:16.5px}.kpi:last-ch
 .kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
 .tr{grid-template-columns:minmax(220px,1.6fr) 1fr .9fr 1fr 1fr 1.2fr .7fr}
 .gz small{margin-top:6px}
+.via li{font-size:13px;line-height:1.4;word-break:break-word}

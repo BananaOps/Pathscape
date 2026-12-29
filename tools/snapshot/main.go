@@ -381,7 +381,11 @@ func replay(dir, server, token string) error {
 	}
 	kube := httptest.NewServer(handler(root))
 	defer kube.Close()
-	return collector.Run(context.Background(), collector.Proxy(kube.URL), server, token)
+	opt, err := collector.ParseOptions(os.Getenv("PATCHSCAPE_INGRESS_CLASSES"), os.Getenv("PATCHSCAPE_NODE_PORTS"))
+	if err != nil {
+		return err
+	}
+	return collector.Run(context.Background(), collector.Proxy(kube.URL), opt, server, token)
 }
 
 func handler(root string) http.Handler {

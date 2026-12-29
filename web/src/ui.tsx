@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
-import { CalendarClock, CheckCircle2, CircleHelp, Eye, Flame, TriangleAlert, Hourglass, Skull } from 'lucide-react';
-import type { Component, Level, Severity } from './api';
+import { CalendarClock, CheckCircle2, CircleHelp, Eye, Flame, TriangleAlert, Hourglass, Skull, Globe, Lock } from 'lucide-react';
+import type { Component, Exposure, Level, Severity } from './api';
 
 // Levels of the triage, from the rules of the server. "Not verified" is never
 // shown as "nothing to do".
@@ -86,6 +86,12 @@ export function Tile({ k, icon: I, size = 38 }: { k: number; icon: LucideIcon; s
 export const Eol = () => <span className="tag warn"><Hourglass size={14} aria-hidden="true" />Fin de support</span>;
 export const Unverified = () => <span className="tag cyan"><CircleHelp size={14} aria-hidden="true" />Non vérifié</span>;
 export const Kev = ({ n }: { n?: number }) => <span className="tag red"><Flame size={14} aria-hidden="true" />{n && n > 1 ? `${n} exploitées` : 'Exploitée'}</span>;
+export function Expo({ x }: { x: Exposure }) {
+  if (x === 'exposed') return <span className="tag red"><Globe size={14} aria-hidden="true" />Exposé</span>;
+  if (x === 'internal') return <span className="tag"><Lock size={14} aria-hidden="true" />Interne</span>;
+  return <span className="tag cyan"><CircleHelp size={14} aria-hidden="true" />Exposition inconnue</span>;
+}
+export const EXPO: Record<Exposure, string> = { exposed: 'exposé à Internet', internal: 'interne', unknown: 'inconnue' };
 export const Ransom = () => <span className="tag dark"><Skull size={14} aria-hidden="true" />Rançongiciel</span>;
 
 export function Due({ iso }: { iso: string | null }) {

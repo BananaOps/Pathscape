@@ -168,8 +168,9 @@ tasks:
     vars:
       DIR: .private/testdata/{{.NAME}}
     cmds:
-      - mkdir -p {{.DIR}}/kube/api/v1 {{.DIR}}/kube/apis/apps/v1 {{.DIR}}/kube/apis/batch/v1
+      - mkdir -p {{.DIR}}/kube/api/v1 {{.DIR}}/kube/apis/apps/v1 {{.DIR}}/kube/apis/batch/v1 {{.DIR}}/kube/apis/networking.k8s.io/v1
       - for r in pods:api/v1/pods deployments.apps:apis/apps/v1/deployments statefulsets.apps:apis/apps/v1/statefulsets daemonsets.apps:apis/apps/v1/daemonsets replicasets.apps:apis/apps/v1/replicasets cronjobs.batch:apis/batch/v1/cronjobs jobs.batch:apis/batch/v1/jobs; do kubectl --context {{.CONTEXT}} get ${r%%:*} -A -o json | jq -f tools/snapshot/minimize.jq > {{.DIR}}/kube/${r#*:} || exit 1; done
+      - for r in services:api/v1/services ingresses.networking.k8s.io:apis/networking.k8s.io/v1/ingresses; do kubectl --context {{.CONTEXT}} get ${r%%:*} -A -o json | jq -f tools/snapshot/network.jq > {{.DIR}}/kube/${r#*:} || exit 1; done
       - go run ./tools/snapshot images {{.DIR}} | tools/snapshot/scan.sh {{.DIR}}
       - go run ./tools/snapshot reports {{.DIR}}
 

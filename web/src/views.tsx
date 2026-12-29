@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Hourglass, Layers, Plug, TriangleAlert, Wrench, XCircle, Box, Rss, Info } from 'lucide-react';
 import { api, type Component, type Feed, type Finding, type Rules, type Source, type Vulnerability } from './api';
-import { LV, LEVEL, SEVN, SEVC, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Ransom, Due, ago, date, pl, pct } from './ui';
+import { LV, LEVEL, SEVN, SEVC, EXPO, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Ransom, Due, ago, date, pl, pct } from './ui';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 
@@ -11,9 +11,10 @@ function Title({ i: I, children, side }: { i: typeof Bug; children: React.ReactN
   return <div className="ct"><I size={19} aria-hidden="true" /><h3>{children}</h3>{side}</div>;
 }
 
-export function RulesNote({ rules }: { rules: Rules | null }) {
+export function RulesNote({ rules, list }: { rules: Rules | null; list: Component[] }) {
   if (!rules) return null;
-  return <p className="nt"><Info size={16} aria-hidden="true" /><span>Tri par risque réel : exploitée (KEV), ou EPSS d’au moins {Math.round(rules.epssThreshold * 100)} %, sur un composant exposé ou critique. L’exposition n’est pas encore connue : elle compte comme {rules.unknownExposure === 'exposed' ? 'exposée' : 'interne'}, selon la règle choisie.</span></p>;
+  const n = (x: string) => list.filter((c) => c.exposure === x).length;
+  return <p className="nt"><Info size={16} aria-hidden="true" /><span>Tri par risque réel : exploitée (KEV), ou EPSS d’au moins {Math.round(rules.epssThreshold * 100)} %, sur un composant exposé ou critique. Exposition détectée : {pl(n('exposed'), 'composant exposé', 'composants exposés')}, {n('internal')} internes, {n('unknown')} inconnus, comptés comme {rules.unknownExposure === 'exposed' ? 'exposés' : 'internes'}.</span></p>;
 }
 
 export function Summary({ list, vulns, sources, rules, open, go }: { list: Component[]; vulns: Vulnerability[] | null; sources: Source[]; rules: Rules | null; open: (id: number) => void; go: (v: string) => void }) {
@@ -37,10 +38,10 @@ export function Summary({ list, vulns, sources, rules, open, go }: { list: Compo
   }, [list]);
   return <section className="page">
     <div className="kpis">{kpi.map(([t, v, I, s, k]) => <div className="card kpi" key={t}><span className="tile" style={{ width: 40, height: 40, background: LV[k].bg, color: LV[k].ink }}><I size={22} aria-hidden="true" /></span><p>{t}</p><strong><NumberFlow value={v} /></strong><small>{s}</small></div>)}</div>
-    <RulesNote rules={rules} />
+    <RulesNote rules={rules} list={list} />
     <div className="cols">
       <div className="card wide"><Title i={Flame} side={late > 0 ? <span className="due late side">{pl(late, 'composant en retard', 'composants en retard')}</span> : undefined}>À traiter en premier</Title>
-        {first.map((c) => <button key={c.id} className="row" onClick={() => open(c.id)}><Tile k={levelOf(c)} icon={Box} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span>{c.kev > 0 && <Kev n={c.kev} />}{c.endOfSupport && <Eol />}<Pill k={levelOf(c)} /><em className="dl"><Due iso={c.deadline} /></em></button>)}
+        {first.map((c) => <button key={c.id} className="row" onClick={() => open(c.id)}><Tile k={levelOf(c)} icon={Box} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span>{c.kev > 0 && <Kev n={c.kev} />}{c.exposure === 'exposed' && <Expo x="exposed" />}{c.endOfSupport && <Eol />}<Pill k={levelOf(c)} /><em className="dl"><Due iso={c.deadline} /></em></button>)}
         {!first.length && <p className="muted">Aucun composant en urgence ni prioritaire.</p>}
       </div>
       <div className="stack">
@@ -83,7 +84,7 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
         <span><Pill k={levelOf(c)} /></span>
         <span>{levelOf(c) < 3 ? <Due iso={c.deadline} /> : <span className="muted">–</span>}</span>
         <Bars c={c} />
-        <span className="badges">{c.kev > 0 && <Kev n={c.kev} />}{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}{c.verified && !c.endOfSupport && !c.kev && <span className="muted">vérifié {ago(c.verifiedAt)}</span>}</span>
+        <span className="badges">{c.kev > 0 && <Kev n={c.kev} />}{c.exposure !== 'internal' && <Expo x={c.exposure} />}{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}{c.verified && !c.endOfSupport && !c.kev && c.exposure === 'internal' && <span className="muted">vérifié {ago(c.verifiedAt)}</span>}</span>
         <span className="ex">{c.source}</span>
       </div>)}
     </div>{!rows.length && <div className="none"><p>Aucun composant ne correspond aux filtres.</p></div>}</div>
@@ -118,7 +119,7 @@ export function CveView({ vulns, pick, setPick, open }: { vulns: Vulnerability[]
       <div className="g3">
         <div className="gz"><p>Correctif</p><span className="ex">{cur.fixable ? <><Wrench size={16} aria-hidden="true" />disponible</> : 'aucun pour l’instant'}</span></div>
         <div className="gz"><p>Ouverte depuis</p><span className="ex">{date(cur.openedAt)}</span></div>
-        <div className="gz"><p>Délai</p><span className="ex">{LV[k].due}</span></div>
+        <div className="gz"><p>Exposition</p><span className="ex">{EXPO[cur.exposure]}</span></div>
       </div>
       {cur.link && <p><a className="lk2" href={cur.link} target="_blank" rel="noreferrer noopener">Fiche détaillée <ExternalLink size={14} aria-hidden="true" /></a></p>}
       <Title i={Boxes}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>

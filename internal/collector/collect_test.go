@@ -80,7 +80,7 @@ func TestCollect(t *testing.T) {
 			`{"metadata":{"name":"done","namespace":"shop"},"spec":{"containers":[{"name":"main","image":"x"}]},"status":{"phase":"Succeeded"}}`,
 		},
 	}, nil)
-	r, err := Collect(context.Background(), k)
+	r, err := Collect(context.Background(), k, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestCollectFailsAsAWhole(t *testing.T) {
 		if path == pReports {
 			code = http.StatusNotFound
 		}
-		if _, err := Collect(context.Background(), fakeKube(t, nil, map[string]int{path: code})); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := Collect(context.Background(), fakeKube(t, nil, map[string]int{path: code}), Options{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", path, err)
 		}
 	}

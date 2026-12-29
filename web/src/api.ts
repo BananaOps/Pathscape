@@ -17,6 +17,8 @@ export interface Component {
   medium: number;
   low: number;
   unknown: number;
+  exposure: Exposure;
+  exposedBy: string[];
   level: Level;
   reasons: string[];
   deadline: string | null;
@@ -25,6 +27,7 @@ export interface Component {
 }
 
 export type Level = 'urgent' | 'high' | 'planned' | 'watch' | 'none';
+export type Exposure = 'exposed' | 'internal' | 'unknown';
 
 export interface Finding {
   componentId: number;
@@ -63,6 +66,7 @@ export interface Vulnerability {
   ransomware: boolean;
   epss: number | null;
   epssPercentile: number | null;
+  exposure: Exposure;
   level: Level;
   reasons: string[];
 }

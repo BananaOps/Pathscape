@@ -33,12 +33,24 @@ type Report struct {
 // product. Key identifies it within its source and must survive upgrades, so it
 // never contains a version, a pod name or a revision hash.
 type Component struct {
-	Key      string   `json:"key"`
-	Name     string   `json:"name"`
-	Kind     string   `json:"kind"`
-	Location string   `json:"location"`
-	Targets  []Target `json:"targets"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Location string `json:"location"`
+	// Exposure is "exposed" when a path from the Internet reaches the
+	// component, "internal" when the source checked every path and found
+	// none, and empty or "unknown" otherwise. ExposedBy gives the evidence.
+	Exposure  string   `json:"exposure,omitempty"`
+	ExposedBy []string `json:"exposedBy,omitempty"`
+	Targets   []Target `json:"targets"`
 }
+
+// Values of Component.Exposure.
+const (
+	Exposed         = "exposed"
+	Internal        = "internal"
+	UnknownExposure = "unknown"
+)
 
 // Target is a part of a component that is scanned on its own, such as a
 // container image. Scanned must be true only if the findings describe the
@@ -94,6 +106,13 @@ func (r *Report) Validate() error {
 			return fmt.Errorf("component %q appears twice", c.Key)
 		}
 		keys[c.Key] = true
+		switch c.Exposure {
+		case "":
+			c.Exposure = UnknownExposure
+		case Exposed, Internal, UnknownExposure:
+		default:
+			return fmt.Errorf("component %q: unknown exposure %q", c.Key, c.Exposure)
+		}
 		targets := make(map[string]bool, len(c.Targets))
 		for j := range c.Targets {
 			t := &c.Targets[j]

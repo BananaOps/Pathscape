@@ -64,7 +64,7 @@ func TestReplay(t *testing.T) {
 	}
 	srv := httptest.NewServer(handler(filepath.Join(dir, "kube")))
 	defer srv.Close()
-	r, err := collector.Collect(context.Background(), collector.Proxy(srv.URL))
+	r, err := collector.Collect(context.Background(), collector.Proxy(srv.URL), collector.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

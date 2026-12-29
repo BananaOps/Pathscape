@@ -34,6 +34,9 @@ Environment:
   PATCHSCAPE_SOURCE_TOKEN   token of the source (collect; optional for source)
   PATCHSCAPE_SERVER         address of the server (collect)
   PATCHSCAPE_KUBE_URL       Kubernetes proxy, outside a cluster only (collect)
+  PATCHSCAPE_INGRESS_CLASSES exposure of Ingress classes with no address, as
+                            "public=exposed,private=internal" (collect)
+  PATCHSCAPE_NODE_PORTS     exposure of NodePort Services: unknown (default), exposed or internal (collect)
   PATCHSCAPE_TRIAGE_RULES   file of triage rules, built-in defaults if unset (serve)
   PATCHSCAPE_FEEDS          "off" to never download the public feeds (serve)
   PATCHSCAPE_KEV_URL        address of the KEV catalogue, to use a mirror (serve, feeds)
@@ -167,7 +170,11 @@ func collect(ctx context.Context) error {
 	} else if k, err = collector.InCluster(); err != nil {
 		return err
 	}
-	return collector.Run(ctx, k, server, token)
+	opt, err := collector.ParseOptions(os.Getenv("PATCHSCAPE_INGRESS_CLASSES"), os.Getenv("PATCHSCAPE_NODE_PORTS"))
+	if err != nil {
+		return err
+	}
+	return collector.Run(ctx, k, opt, server, token)
 }
 
 func feedConfig() feeds.Config {

@@ -45,9 +45,9 @@ func Send(ctx context.Context, server, token string, r *ingest.Report) error {
 
 // Run collects once and sends the result, including when the collection fails:
 // the server must know that this cluster has not been verified.
-func Run(ctx context.Context, k *Kube, server, token string) error {
+func Run(ctx context.Context, k *Kube, opt Options, server, token string) error {
 	started := time.Now().UTC()
-	r, err := Collect(ctx, k)
+	r, err := Collect(ctx, k, opt)
 	if err != nil {
 		failed := &ingest.Report{StartedAt: started, FinishedAt: time.Now().UTC(), Status: ingest.Failed, Error: err.Error()}
 		if e := Send(ctx, server, token, failed); e != nil {

@@ -54,6 +54,7 @@ Copy this list into a new section below and answer every point.
 | Integration | Family | Mode | Can close | Step | State |
 | --- | --- | --- | --- | --- | --- |
 | [Trivy Operator](#trivy-operator) | Inventory | Pull, by a collector in each cluster | Yes | 1 | Written, not yet tried on a real cluster |
+| [Kubernetes exposure](#kubernetes-exposure) | Context | Pull, by the same collector | — | 2 | Written and tried on a real snapshot |
 | [CISA KEV](#cisa-kev) | Enrichment | Pull, daily, by the server | — | 3 | Written and tested on the real catalogue |
 | [EPSS](#epss) | Enrichment | Pull, daily, by the server | — | 3 | Written and tested on the real file |
 | Amazon Inspector | Inventory | Pull, read-only role | To confirm with its coverage API | 3 or 5 | To study first: it may cover EC2 Linux and Windows, EKS nodes and registries at once |
@@ -78,6 +79,32 @@ task snapshot:replay NAME=<name>                           # the real collector 
 - Images are pulled with your own registry credentials. Log in to private registries first.
 - `tools/snapshot` builds the reports that Trivy Operator would write, then serves the copy as a Kubernetes API.
 - A snapshot describes the flaws of a real system. It stays in `.private/`, which git ignores, and is never committed, shared or used as test data in the repository.
+
+## Kubernetes exposure
+
+1. **Facts.** Whether a path from the Internet reaches a workload, and which one: the evidence is kept and shown.
+2. **Where it lives.** Services, Ingresses, and Gateway API Gateways and HTTPRoutes of the cluster.
+3. **Pull or push.** Pull, by the collector, in the same run as the inventory.
+4. **Access.** `list` on services, ingresses, gateways and httproutes, added to the collector's role.
+5. **Identity.** A Service selects pods by their labels; each pod leads to its workload, the component.
+6. **Completeness.** A component is "internal" only when every list succeeded and no path reaches it. A list that is refused makes every component "unknown". A cluster without the Gateway API is not an error.
+7. **Can it close?** No. It changes the level of a finding through the triage rules.
+8. **Failure.** "Unknown", which the triage rules count as exposed by default.
+9. **Volume.** A few hundred objects; one DNS lookup for each published load balancer.
+10. **Test.** `internal/collector/exposure_test.go` covers each way in, with a fake resolver.
+
+How a way in is judged, in this order:
+
+| Way in | Exposed | Internal | Otherwise |
+| --- | --- | --- | --- |
+| Address published in the status of a LoadBalancer Service, an Ingress or a Gateway | It resolves to a public address | It resolves only to private addresses | Unknown if it does not resolve |
+| Known annotation (AWS, Azure, GKE schemes, AWS Load Balancer Controller) | `internet-facing` | `internal` | — |
+| Ingress class listed in `collector.ingressClasses` | `exposed` | `internal` | Unknown when the class is not listed |
+| NodePort Service | — | — | `collector.nodePorts`, unknown by default |
+
+Controllers such as Traefik or ingress-nginx often publish no address on their Ingresses: their classes must be described. The controller itself is reached through its own Service or Ingress and is judged like any other workload. A component with several ways in takes the widest: exposed, then unknown, then internal.
+
+Not seen: a pod with `hostNetwork` or `hostPort`, a cloud load balancer created outside Kubernetes, a firewall or WAF in front of a public address. Manual context will correct these cases.
 
 ## CISA KEV
 

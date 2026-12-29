@@ -16,7 +16,9 @@ metadata:
   name: {{ $role }}
   labels: {{- include "patchscape.labels" . | nindent 4 }}
 rules:
-  - { apiGroups: [""], resources: [pods], verbs: [list] }
+  - { apiGroups: [""], resources: [pods, services], verbs: [list] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [list] }
+  - { apiGroups: [gateway.networking.k8s.io], resources: [gateways, httproutes], verbs: [list] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets, replicasets], verbs: [list] }
   - { apiGroups: [batch], resources: [cronjobs, jobs], verbs: [list] }
   - { apiGroups: [aquasecurity.github.io], resources: [vulnerabilityreports], verbs: [list] }
@@ -58,5 +60,13 @@ spec:
                   value: {{ .Values.collector.serverUrl | default (printf "http://%s.%s.svc" (include "patchscape.name" .) .Release.Namespace) | quote }}
                 - name: PATCHSCAPE_SOURCE_TOKEN
                   valueFrom: { secretKeyRef: { name: {{ required "collector.existingSecret is required" .Values.collector.existingSecret }}, key: token } }
+                {{- with .Values.collector.ingressClasses }}
+                - name: PATCHSCAPE_INGRESS_CLASSES
+                  value: {{ include "patchscape.classes" . | quote }}
+                {{- end }}
+                {{- with .Values.collector.nodePorts }}
+                - name: PATCHSCAPE_NODE_PORTS
+                  value: {{ . | quote }}
+                {{- end }}
               resources: {{- toYaml .Values.collector.resources | nindent 16 }}
 {{- end }}

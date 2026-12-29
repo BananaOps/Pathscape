@@ -21,3 +21,10 @@ securityContext:
   runAsUser: 65532
   seccompProfile: { type: RuntimeDefault }
 {{- end }}
+
+{{/* Ingress classes as "class=exposure,…", sorted. */}}
+{{- define "patchscape.classes" -}}
+{{- $out := list }}
+{{- range $k, $v := . }}{{- $out = append $out (printf "%s=%s" $k $v) }}{{- end }}
+{{- join "," $out }}
+{{- end }}

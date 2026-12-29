@@ -14,6 +14,8 @@ type Component struct {
 	Name         string    `json:"name" db:"name"`
 	Kind         string    `json:"kind" db:"kind"`
 	Location     string    `json:"location" db:"location"`
+	Exposure     string    `json:"exposure" db:"exposure"`
+	ExposedBy    []string  `json:"exposedBy" db:"exposed_by"`
 	Versions     []string  `json:"versions" db:"versions"`
 	EndOfSupport bool      `json:"endOfSupport" db:"end_of_support"`
 	LastSeen     time.Time `json:"lastSeen" db:"last_seen"`
@@ -35,7 +37,7 @@ type Component struct {
 }
 
 const componentsSQL = `
-	SELECT c.id, s.name AS source, c.name, c.kind, c.location, c.last_seen,
+	SELECT c.id, s.name AS source, c.name, c.kind, c.location, c.exposure, c.exposed_by, c.last_seen,
 		coalesce((SELECT array_agg(t.version ORDER BY t.name) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), '{}') AS versions,
 		coalesce((SELECT bool_or(t.end_of_support) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS end_of_support,
 		coalesce((SELECT bool_and(t.verified) FROM targets t WHERE t.component_id = c.id AND t.gone_at IS NULL), false) AS verified,
@@ -82,6 +84,7 @@ type Finding struct {
 	EPSS          *float64   `json:"epss" db:"epss"`
 	Percentile    *float64   `json:"epssPercentile" db:"epss_percentile"`
 	EndOfSupport  bool       `json:"-" db:"end_of_support"`
+	Exposure      string     `json:"exposure" db:"exposure"`
 	// Filled from the triage rules, not stored.
 	Level    string     `json:"level" db:"-"`
 	Reasons  []string   `json:"reasons" db:"-"`
@@ -91,7 +94,7 @@ type Finding struct {
 const findingsSQL = `
 	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, v.id AS vulnerability, v.title, v.link,
 		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen,
-		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, t.end_of_support
+		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, t.end_of_support, c.exposure
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
 	JOIN vulnerabilities v ON v.id = f.vulnerability_id
 	LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
@@ -163,6 +166,8 @@ type Vulnerability struct {
 	Ransomware bool       `json:"ransomware" db:"ransomware"`
 	EPSS       *float64   `json:"epss" db:"epss"`
 	Percentile *float64   `json:"epssPercentile" db:"epss_percentile"`
+	// The widest exposure among the components it reaches.
+	Exposure string `json:"exposure" db:"exposure"`
 	// Filled from the triage rules, not stored.
 	Level   string   `json:"level" db:"-"`
 	Reasons []string `json:"reasons" db:"-"`
@@ -176,8 +181,10 @@ func (s *Store) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
 			max(f.score) AS score, count(DISTINCT t.component_id)::int AS components,
 			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at,
 			k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, coalesce(k.ransomware, false) AS ransomware,
-			e.score::float8 AS epss, e.percentile::float8 AS epss_percentile
-		FROM findings f JOIN targets t ON t.id = f.target_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
+			e.score::float8 AS epss, e.percentile::float8 AS epss_percentile,
+			CASE WHEN bool_or(c.exposure = 'exposed') THEN 'exposed' WHEN bool_or(c.exposure = 'unknown') THEN 'unknown' ELSE 'internal' END AS exposure
+		FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
+		JOIN vulnerabilities v ON v.id = f.vulnerability_id
 		LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
 		WHERE f.closed_at IS NULL
 		GROUP BY v.id, k.cve_id, e.cve_id

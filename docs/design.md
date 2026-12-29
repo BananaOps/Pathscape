@@ -80,19 +80,19 @@ The first rule that matches applies. Thresholds and deadlines are defaults, set 
 
 A component past its end of support is "High priority" if exposed or critical, else "Planned", even with no known CVE. An accepted risk always has a reason and an end date.
 
-Exposure and criticality are not recorded yet. Until they are, exposure is "unknown", and the rule `unknownExposure` says how to count it: `exposed` by default, the cautious choice, which makes every exploited flaw urgent. Each decision lists its reasons, "exposure unknown" included, so nobody mistakes a guess for a fact. A deadline runs from when the flaw was found, or from when it entered KEV if that came later.
+Exposure is detected on Kubernetes from Services, Ingresses and Gateway routes (see [integrations](integrations.md#kubernetes-exposure)); criticality is not recorded yet. When exposure cannot be detected it is "unknown", and the rule `unknownExposure` says how to count it: `exposed` by default, the cautious choice, which makes every exploited flaw urgent. Each decision lists its reasons, "exposure unknown" included, so nobody mistakes a guess for a fact. A deadline runs from when the flaw was found, or from when it entered KEV if that came later.
 
 ## Roadmap
 
 | Step | Content | State |
 | --- | --- | --- |
 | 1. Base | Data model, Kubernetes collector, Trivy findings, API, packaging, local tasks | Written. Left: trial on a real cluster, first CI run. Node reports wait for the Inspector study |
-| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Left: single sign-on, MCP, links and exposure |
+| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Exposure detected on Kubernetes. Left: single sign-on, MCP, links |
 | 3. Decide and act | KEV, EPSS, triage, fix plan, Jira tickets, exceptions, audit export, context through the interface and MCP, MCP over HTTP | Started: KEV and EPSS downloaded daily, triage levels, reasons and deadlines in the API and the interface. Left: context (exposure, criticality), fix plan, Jira, exceptions, audit export |
 | 4. Declared products | Catalogue, version comparison, vendor advisories, end of support | To do |
 | 5. Servers | Linux and Windows servers, cloud accounts | To do |
 
-Links between components have a direction and a type (web, authentication, data, administration). Proposal: a component linked directly from the Internet is exposed, and detected links come from Ingress, Gateway and LoadBalancer resources.
+Links between components have a direction and a type (web, authentication, data, administration). Exposure is already detected from Ingress, Gateway and LoadBalancer resources; the links drawn on the map will come from the same reading.
 
 ## Interface
 

@@ -69,7 +69,7 @@ func (s *Store) Ingest(ctx context.Context, source int64, r *ingest.Report) (Res
 
 func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *Result) error {
 	if _, err := tx.Exec(ctx, `
-		CREATE TEMP TABLE in_components (key text, name text, kind text, location text) ON COMMIT DROP;
+		CREATE TEMP TABLE in_components (key text, name text, kind text, location text, exposure text, exposed_by text[]) ON COMMIT DROP;
 		CREATE TEMP TABLE in_targets (key text, name text, version text, scanned boolean, scanned_at timestamptz, os text, eos boolean) ON COMMIT DROP;
 		CREATE TEMP TABLE in_findings (key text, target text, vulnerability text, package text, installed text, fixed text, severity text, score double precision, title text, link text) ON COMMIT DROP;
 	`); err != nil {
@@ -77,7 +77,11 @@ func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *
 	}
 	var components, targets, findings [][]any
 	for _, c := range r.Components {
-		components = append(components, []any{c.Key, c.Name, c.Kind, c.Location})
+		via := c.ExposedBy
+		if via == nil {
+			via = []string{}
+		}
+		components = append(components, []any{c.Key, c.Name, c.Kind, c.Location, c.Exposure, via})
 		for _, t := range c.Targets {
 			at := t.ScannedAt
 			if at == nil {
@@ -94,7 +98,7 @@ func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *
 		columns []string
 		rows    [][]any
 	}{
-		{"in_components", []string{"key", "name", "kind", "location"}, components},
+		{"in_components", []string{"key", "name", "kind", "location", "exposure", "exposed_by"}, components},
 		{"in_targets", []string{"key", "name", "version", "scanned", "scanned_at", "os", "eos"}, targets},
 		{"in_findings", []string{"key", "target", "vulnerability", "package", "installed", "fixed", "severity", "score", "title", "link"}, findings},
 	} {
@@ -109,10 +113,11 @@ func apply(ctx context.Context, tx pgx.Tx, source int64, r *ingest.Report, res *
 		args  []any
 		count *int64
 	}{
-		{`INSERT INTO components (source_id, key, name, kind, location, first_seen, last_seen)
-			SELECT $1, key, name, kind, location, $2, $2 FROM in_components
+		{`INSERT INTO components (source_id, key, name, kind, location, exposure, exposed_by, first_seen, last_seen)
+			SELECT $1, key, name, kind, location, exposure, exposed_by, $2, $2 FROM in_components
 			ON CONFLICT (source_id, key) DO UPDATE SET name = excluded.name, kind = excluded.kind,
-				location = excluded.location, last_seen = excluded.last_seen, gone_at = NULL`, []any{source, at}, nil},
+				location = excluded.location, exposure = excluded.exposure, exposed_by = excluded.exposed_by,
+				last_seen = excluded.last_seen, gone_at = NULL`, []any{source, at}, nil},
 		// A target keeps its last verification date, but loses its verified
 		// state as soon as the running version has not been scanned.
 		{`INSERT INTO targets (component_id, name, version, os, end_of_support, verified, verified_at)

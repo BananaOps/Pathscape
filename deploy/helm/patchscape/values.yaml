@@ -30,6 +30,14 @@ collector:
   serverUrl: ""
   # Secret with one key: token. Create the token with "patchscape source <name>".
   existingSecret: ""
+  # Exposure is read from Services, Ingresses and Gateway routes: a published
+  # address is resolved and counts as exposed when it is public. Some
+  # controllers, such as Traefik, publish no address: say here what their
+  # classes are. A class not listed leaves its backends "unknown". Example:
+  #   ingressClasses: { public: exposed, private: internal }
+  ingressClasses: {}
+  # Exposure of NodePort Services: unknown (default), exposed or internal.
+  nodePorts: ""
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 1Gi }

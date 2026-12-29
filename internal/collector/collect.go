@@ -14,7 +14,9 @@ type meta struct {
 	Name      string            `json:"name"`
 	Namespace string            `json:"namespace"`
 	Labels    map[string]string `json:"labels"`
-	Owners    []struct {
+	// Only the few annotations that say if a load balancer is internal.
+	Annotations map[string]string `json:"annotations"`
+	Owners      []struct {
 		Kind       string `json:"kind"`
 		Name       string `json:"name"`
 		Controller bool   `json:"controller"`
@@ -95,7 +97,7 @@ type ref struct{ namespace, kind, name string }
 
 // Collect builds a report. Any error is reported as a failed scan by the
 // caller, so an unreachable API never closes a finding.
-func Collect(ctx context.Context, k *Kube) (*ingest.Report, error) {
+func Collect(ctx context.Context, k *Kube, opt Options) (*ingest.Report, error) {
 	r := &ingest.Report{StartedAt: time.Now().UTC(), Status: ingest.Success}
 	reports, err := list[vulnReport](ctx, k, "/apis/aquasecurity.github.io/v1alpha1/vulnerabilityreports")
 	if errors.Is(err, errNoResource) {
@@ -166,6 +168,7 @@ func Collect(ctx context.Context, k *Kube) (*ingest.Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	var running []podRef
 	for _, p := range pods {
 		self := ref{p.Metadata.Namespace, "Pod", p.Metadata.Name}
 		root := self
@@ -178,6 +181,9 @@ func Collect(ctx context.Context, k *Kube) (*ingest.Report, error) {
 		}
 		if root != self {
 			owners[self] = root
+		}
+		if p.Status.Phase != "Succeeded" && p.Status.Phase != "Failed" {
+			running = append(running, podRef{p.Metadata.Labels, root})
 		}
 		if known[root] || p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
 			continue
@@ -201,10 +207,12 @@ func Collect(ctx context.Context, k *Kube) (*ingest.Report, error) {
 		found[s] = append(found[s], &reports[i])
 	}
 
+	exposure := exposures(ctx, k, opt, running)
 	for _, it := range items {
 		c := ingest.Component{
 			Key: it.namespace + "/" + it.kind + "/" + it.name, Name: it.name, Kind: it.kind, Location: it.namespace,
 		}
+		c.Exposure, c.ExposedBy = exposure(it.ref)
 		for _, ct := range append(append([]container{}, it.pod.InitContainers...), it.pod.Containers...) {
 			t := ingest.Target{Name: ct.Name, Version: ct.Image}
 			var best *vulnReport

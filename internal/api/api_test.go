@@ -220,7 +220,7 @@ func TestCollectorReportsItsFailure(t *testing.T) {
 	e := setup(t)
 	kube := httptest.NewServer(http.NotFoundHandler())
 	defer kube.Close()
-	if err := collector.Run(context.Background(), collector.Proxy(kube.URL), e.url, e.token); err == nil {
+	if err := collector.Run(context.Background(), collector.Proxy(kube.URL), collector.Options{}, e.url, e.token); err == nil {
 		t.Fatal("want an error")
 	}
 	var sources []store.Source
@@ -296,6 +296,36 @@ func TestFeedsDriveTriage(t *testing.T) {
 	if got := levels(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("levels after failed feeds: %v", got)
 	}
+	// Detected exposure decides between urgent and high for an exploited flaw.
+	r := success(targets{"web": web, "back": target("1", true, exploited)})
+	for i := range r.Components {
+		if r.Components[i].Key == "web" {
+			r.Components[i].Exposure, r.Components[i].ExposedBy = ingest.Exposed, []string{"Ingress shop/web (web.example.org)"}
+		} else {
+			r.Components[i].Exposure = ingest.Internal
+		}
+	}
+	e.want("exposure", r, 1, 0, 0)
+	e.get("/api/v1/components", "reader", &list)
+	byName := map[string]store.Component{}
+	for _, c := range list {
+		byName[c.Name] = c
+	}
+	if c := byName["web"]; c.Level != "urgent" || c.Exposure != "exposed" || len(c.ExposedBy) != 1 {
+		t.Errorf("exposed: %+v", c)
+	}
+	if c := byName["back"]; c.Level != "high" || c.Exposure != "internal" {
+		t.Errorf("internal: %+v", c)
+	}
+	// A later report without exposure makes it unknown again.
+	e.want("exposure lost", success(targets{"web": web, "back": target("1", true, exploited)}), 0, 0, 0)
+	e.get("/api/v1/components", "reader", &list)
+	for _, c := range list {
+		if c.Exposure != "unknown" || c.Level != "urgent" {
+			t.Errorf("unknown exposure counts as exposed by default: %+v", c)
+		}
+	}
+
 	var health []store.Feed
 	e.get("/api/v1/feeds", "reader", &health)
 	for _, f := range health {

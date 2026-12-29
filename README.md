@@ -61,7 +61,7 @@ To add a cluster, install the chart there with `server.enabled=false` and `colle
 
 ## Known limits
 
-- Exposure and criticality are not recorded yet: exposure counts as "exposed" unless the triage rules say otherwise.
+- Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
 - The server downloads the KEV catalogue and the EPSS file from the Internet every day; set a mirror or turn it off in the chart (`server.feeds`).
 - One shared read token. Single sign-on (OpenID Connect) and roles come with the web interface: see [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.
