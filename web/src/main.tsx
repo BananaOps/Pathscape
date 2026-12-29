@@ -82,7 +82,7 @@ function App() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [rules, setRules] = useState<Rules | null>(null);
   const [err, setErr] = useState('');
-  const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrc] = useState(''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
+  const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrcState] = useState(() => localStorage.getItem('patchscape.source') ?? ''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
 
   useEffect(() => { const h = () => setRoute(readHash()); addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
   const nav = (view: View, a: string | number | null = null) => { location.hash = `/${view}${a != null && a !== '' ? '/' + encodeURIComponent(String(a)) : ''}`; };
@@ -103,6 +103,8 @@ function App() {
   useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && route.sel) nav(route.view); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); });
 
   const all = comps ?? [];
+  const setSrc = (v: string) => { setSrcState(v); if (v) localStorage.setItem('patchscape.source', v); else localStorage.removeItem('patchscape.source'); };
+  useEffect(() => { if (src && all.length && !all.some((c) => c.source === src)) setSrc(''); }, [all, src]);
   const base = useMemo(() => all.filter((c) => (!place || c.location === place) && (!src || c.source === src)), [all, place, src]);
   const list = useMemo(() => base.filter((c) => lv < 0 || levelOf(c) === lv), [base, lv]);
   const places = useMemo(() => [...new Set(all.filter((c) => !src || c.source === src).map((c) => c.location))].sort(), [all, src]);
