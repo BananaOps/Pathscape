@@ -2,7 +2,7 @@
 
 Patchscape shows what you run, which vulnerabilities affect it and what to fix first. It does not scan anything itself: it brings together the results of the scanners you already have.
 
-> **Status:** early development. This version collects Kubernetes workloads and Trivy Operator findings, and serves them over an HTTP API. There is no web interface yet.
+> **Status:** early development. This version collects Kubernetes workloads and Trivy Operator findings, and serves them over an HTTP API and a read-only web interface.
 
 ## Principles
 
@@ -52,6 +52,7 @@ To add a cluster, install the chart there with `server.enabled=false` and `colle
 | --- | --- |
 | `GET /api/v1/components` | Components, open vulnerabilities by severity and last verification |
 | `GET /api/v1/components/{id}/findings` | Open findings of a component |
+| `GET /api/v1/vulnerabilities` | Open vulnerabilities, with their worst severity and the number of components they reach |
 | `GET /api/v1/vulnerabilities/{id}/findings` | Components affected by a CVE |
 | `GET /api/v1/sources` | Health and coverage of each source |
 | `POST /api/v1/reports` | Report of a connector, with the token of its source |
@@ -70,14 +71,14 @@ With [Task](https://taskfile.dev) and Docker, everything runs locally. Run `task
 
 ```sh
 task test        # starts PostgreSQL in Docker, then runs every test on a separate test database
-task serve       # server on http://127.0.0.1:8080, read token "local-read-token"
+task serve       # server and interface on http://127.0.0.1:8080, read token "local-read-token" (needs Node.js)
 task demo        # in another terminal: sends a sample report
 task api -- components
 ```
 
 Without Task: `PATCHSCAPE_TEST_DATABASE_URL=postgres://… go test ./...` erases that database. Without the variable, the database tests are skipped.
 
-How each source is read, and how to study a new one, is in [docs/integrations.md](docs/integrations.md).
+To try the collector on a real cluster without installing anything in it, `task snapshot:take` copies it read-only and scans its images with Trivy. How each source is read, and how to study a new one, is in [docs/integrations.md](docs/integrations.md).
 
 ## License
 

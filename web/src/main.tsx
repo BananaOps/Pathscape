@@ -1,0 +1,129 @@
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import NumberFlow from '@number-flow/react';
+import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box } from 'lucide-react';
+import { api, token, Unauthorized, type Component, type Source, type Vulnerability } from './api';
+import { LV, levelOf, Tile } from './ui';
+import { MapView } from './map';
+import { Panel } from './panel';
+import { Summary, List, CveView, Sources } from './views';
+
+const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
+const VIEWS = [
+  ['map', 'Carte', IMap, 'Carte des composants'],
+  ['sum', 'Synthèse', LayoutDashboard, 'Synthèse'],
+  ['list', 'Composants', Boxes, 'Composants'],
+  ['cve', 'CVE', Bug, 'CVE dans le parc'],
+  ['src', 'Sources', Plug, 'Sources et connecteurs'],
+] as const;
+type View = (typeof VIEWS)[number][0];
+
+// The address holds the view and the selection, so that a link can be shared.
+function readHash(): { view: View; sel: number | null; cve: string } {
+  const [v, a] = location.hash.replace(/^#\/?/, '').split('/');
+  const view = (VIEWS.some((x) => x[0] === v) ? v : 'map') as View;
+  return { view, sel: view !== 'cve' && a ? Number(a) || null : null, cve: view === 'cve' && a ? decodeURIComponent(a) : '' };
+}
+
+function Login({ done }: { done: () => void }) {
+  const [t, setT] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { await api.check(t.trim()); token.set(t.trim()); done(); } catch (x) { setErr(x instanceof Unauthorized ? 'Jeton refusé.' : 'Serveur injoignable.'); } finally { setBusy(false); }
+  };
+  return <div className="login"><form className="card" onSubmit={send}>
+    <div className="brand dark"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
+    <p>L’inventaire liste des failles non corrigées : sa lecture demande une authentification.</p>
+    <label>Jeton de lecture<input type="password" autoComplete="current-password" value={t} onChange={(e) => setT(e.target.value)} autoFocus required /></label>
+    {err && <p className="err">{err}</p>}
+    <button className="btn" disabled={busy || !t.trim()}><KeyRound size={18} aria-hidden="true" />Entrer</button>
+    <small>La connexion unique (OpenID Connect) remplacera ce jeton.</small>
+  </form></div>;
+}
+
+function GlobalSearch({ list, vulns, open, cve }: { list: Component[]; vulns: Vulnerability[] | null; open: (id: number) => void; cve: (id: string) => void }) {
+  const [q, setQ] = useState(''), [on, setOn] = useState(false), box = useRef<HTMLDivElement>(null), s = q.trim().toLowerCase();
+  const cs = s ? list.filter((c) => `${c.name} ${c.location} ${c.versions.join(' ')}`.toLowerCase().includes(s)).slice(0, 6) : [];
+  const vs = s && vulns ? vulns.filter((v) => `${v.id} ${v.title}`.toLowerCase().includes(s)).slice(0, 5) : [];
+  const go = (f: () => void) => { f(); setQ(''); setOn(false); };
+  return <div className="gs" ref={box} onBlur={(e) => { if (!box.current!.contains(e.relatedTarget as Node)) setOn(false); }} onKeyDown={(e) => { if (e.key === 'Escape') setOn(false); }}>
+    <label className="srch"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Rechercher un composant ou une CVE" placeholder="Composant, image ou CVE" value={q} onFocus={() => setOn(true)} onChange={(e) => { setQ(e.target.value); setOn(true); }} /></label>
+    {on && s && <div className="res">
+      {cs.map((c) => <button key={c.id} onClick={() => go(() => open(c.id))}><Tile k={levelOf(c)} icon={Box} size={32} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span></button>)}
+      {vs.map((v) => <button key={v.id} onClick={() => go(() => cve(v.id))}><span className="tile" style={{ width: 32, height: 32, background: '#e6ebed' }}><Bug size={18} aria-hidden="true" /></span><span><strong>{v.title || v.id}</strong><small>{v.id}</small></span></button>)}
+      {!cs.length && !vs.length && <p>Aucun résultat</p>}
+    </div>}
+  </div>;
+}
+
+function App() {
+  const [authed, setAuthed] = useState(!!token.get());
+  const [route, setRoute] = useState(readHash);
+  const [comps, setComps] = useState<Component[] | null>(null);
+  const [vulns, setVulns] = useState<Vulnerability[] | null>(null);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [err, setErr] = useState('');
+  const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrc] = useState(''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
+
+  useEffect(() => { const h = () => setRoute(readHash()); addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
+  const nav = (view: View, a: string | number | null = null) => { location.hash = `/${view}${a != null && a !== '' ? '/' + encodeURIComponent(String(a)) : ''}`; };
+
+  const load = useCallback(async () => {
+    setBusy(true); setErr('');
+    try {
+      const [c, s] = await Promise.all([api.components(), api.sources()]);
+      setComps(c); setSources(s);
+      api.vulnerabilities().then(setVulns, () => setVulns([]));
+    } catch (x) {
+      if (x instanceof Unauthorized) { token.clear(); setAuthed(false); } else setErr('Le serveur ne répond pas : ' + (x as Error).message);
+    } finally { setBusy(false); }
+  }, []);
+  useEffect(() => { if (authed) load(); }, [authed, load]);
+  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && route.sel) nav(route.view); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); });
+
+  const all = comps ?? [];
+  const base = useMemo(() => all.filter((c) => (!place || c.location === place) && (!src || c.source === src)), [all, place, src]);
+  const list = useMemo(() => base.filter((c) => lv < 0 || levelOf(c) === lv), [base, lv]);
+  const places = useMemo(() => [...new Set(all.filter((c) => !src || c.source === src).map((c) => c.location))].sort(), [all, src]);
+  const srcs = useMemo(() => [...new Set(all.map((c) => c.source))].sort(), [all]);
+
+  if (!authed) return <Login done={() => setAuthed(true)} />;
+  const { view, sel } = route, cur = sel != null ? all.find((c) => c.id === sel) : undefined;
+  const open = (id: number) => nav(view === 'cve' ? 'list' : view, id), goCve = (id: string) => nav('cve', id);
+  const badge: Partial<Record<View, number>> = { list: all.length, cve: vulns?.length };
+
+  return <MotionConfig reducedMotion="user"><div className={'shell' + (slim ? ' slim' : '')}>
+    <aside className="nav"><div className="brand"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
+      <nav aria-label="Vues">{VIEWS.map(([id, n, I]) => <button key={id} title={n} aria-current={view === id ? 'page' : undefined} onClick={() => nav(id)}>{view === id && <motion.span layoutId="tab" className="tab" transition={spring} />}<I size={20} aria-hidden="true" /><b>{n}</b>{badge[id] !== undefined && <em><NumberFlow value={badge[id]!} /></em>}</button>)}</nav>
+      <div className="stt"><p>Sources</p>{sources.slice(0, 5).map((s) => <div key={s.name}><Plug size={16} aria-hidden="true" /><span>{s.name}<small>{s.status ?? 'aucun rapport'}</small></span></div>)}</div>
+      <button className="col1" onClick={() => { token.clear(); setAuthed(false); }}><LogOut size={19} aria-hidden="true" /><b>Se déconnecter</b></button>
+      <button className="col1" onClick={() => setSlim(!slim)} aria-label={slim ? 'Déplier le menu' : 'Replier le menu'}><PanelLeft size={19} aria-hidden="true" /><b>Replier</b></button>
+    </aside>
+    <div className="main">
+      <header><h1>{VIEWS.find((v) => v[0] === view)![3]}</h1>
+        <GlobalSearch list={all} vulns={vulns} open={open} cve={goCve} />
+        <button className="icb" aria-label="Recharger" title="Recharger" onClick={load} disabled={busy}><RefreshCw size={18} className={busy ? 'rot' : ''} /></button>
+      </header>
+      {err && <p className="err bar">{err}</p>}
+      {view !== 'src' && view !== 'cve' && <div className="filters">
+        {LV.map((l, k) => { const n = base.filter((c) => levelOf(c) === k).length, I = l.i; return n > 0 && <button key={l.name} aria-pressed={lv === k} onClick={() => setLv(lv === k ? -1 : k)}><span style={{ background: l.c, color: l.t }}><I size={15} aria-hidden="true" /></span>{l.name}<strong><NumberFlow value={n} /></strong></button>; })}
+        {srcs.length > 1 && <label><Plug size={17} aria-hidden="true" /><select aria-label="Source" value={src} onChange={(e) => { setSrc(e.target.value); setPlace(''); }}><option value="">Toutes les sources</option>{srcs.map((s) => <option key={s}>{s}</option>)}</select></label>}
+        <label><Layers size={17} aria-hidden="true" /><select aria-label="Emplacement" value={place} onChange={(e) => setPlace(e.target.value)}><option value="">Tous les emplacements</option>{places.map((p) => <option key={p}>{p}</option>)}</select></label>
+      </div>}
+      <main key={view}>
+        {!comps && !err && <p className="muted pad">Chargement…</p>}
+        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} />}
+        {comps && view === 'sum' && <Summary list={list} vulns={vulns} sources={sources} open={open} go={(id) => nav('cve', id)} />}
+        {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
+        {comps && view === 'cve' && <CveView vulns={vulns} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
+        {comps && view === 'src' && <Sources sources={sources} />}
+      </main>
+    </div>
+    <AnimatePresence>{cur && <motion.aside className="panel" key="p" aria-label="Détail" initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
+      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} />
+    </motion.aside>}</AnimatePresence>
+  </div></MotionConfig>;
+}
+
+createRoot(document.getElementById('app')!).render(<StrictMode><App /></StrictMode>);

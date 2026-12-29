@@ -3,3 +3,7 @@
 CLAUDE.local.md
 deploy
 *.md
+web/node_modules
+web/dist
+.task
+.playwright-mcp

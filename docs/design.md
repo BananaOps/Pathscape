@@ -85,7 +85,7 @@ A component past its end of support is "High priority" if exposed or critical, e
 | Step | Content | State |
 | --- | --- | --- |
 | 1. Base | Data model, Kubernetes collector, Trivy findings, API, packaging, local tasks | Written. Left: trial on a real cluster, first CI run. Node reports wait for the Inspector study |
-| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | To do |
+| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | Started: read-only interface on the real API (map, summary, components grouped by fix, CVEs, sources). Left: single sign-on, MCP, links and exposure |
 | 3. Decide and act | KEV, EPSS, triage, fix plan, Jira tickets, exceptions, audit export, context through the interface and MCP, MCP over HTTP | To do |
 | 4. Declared products | Catalogue, version comparison, vendor advisories, end of support | To do |
 | 5. Servers | Linux and Windows servers, cloud accounts | To do |
@@ -94,4 +94,4 @@ Links between components have a direction and a type (web, authentication, data,
 
 ## Interface
 
-React and TypeScript, built into static files that the Go program embeds. Motion for the map and transitions, dnd-kit for drag and drop, NumberFlow for counters. Check licences before adding components: React Bits forbids redistribution (Commons Clause).
+React and TypeScript in `web/`, built by esbuild into `web/dist`, which the Go program embeds (`task web:build`). Until triage exists, colours show the worst severity of the open flaws, and the interface says so. The interface reads the API only: it holds no data of its own. Motion for the map and transitions, dnd-kit for drag and drop, NumberFlow for counters. Check licences before adding components: React Bits forbids redistribution (Commons Clause).

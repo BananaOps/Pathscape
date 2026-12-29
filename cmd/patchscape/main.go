@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/bananaops/patchscape/internal/api"
 	"github.com/bananaops/patchscape/internal/collector"
 	"github.com/bananaops/patchscape/internal/store"
+	"github.com/bananaops/patchscape/web"
 )
 
 const usage = `Usage: patchscape <command>
@@ -94,7 +96,16 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if addr == "" {
 		addr = ":8080"
 	}
-	srv := &http.Server{Addr: addr, Handler: api.New(s, log, token), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute}
+	dist, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return err
+	}
+	apiHandler, mux := api.New(s, log, token), http.NewServeMux()
+	for _, p := range []string{"/api/", "/healthz", "/readyz"} {
+		mux.Handle(p, apiHandler)
+	}
+	mux.Handle("/", api.Static(dist))
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 2 * time.Minute}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
 	log.Info("listening", "address", addr)
