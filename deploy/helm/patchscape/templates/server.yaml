@@ -85,7 +85,7 @@ spec:
             - name: PATCHSCAPE_JIRA_ISSUE_TYPE
               value: {{ .issueType | default "Task" | quote }}
             - name: PATCHSCAPE_JIRA_LANGUAGE
-              value: {{ .language | default "fr" | quote }}
+              value: {{ .language | default "en" | quote }}
             {{- with .site }}
             - name: PATCHSCAPE_JIRA_SITE
               value: {{ . | quote }}

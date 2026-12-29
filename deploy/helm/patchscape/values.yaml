@@ -103,7 +103,7 @@ server:
     # Sent as is with each ticket, for the fields the project requires:
     #   { parent: { key: OPS-1 }, customfield_10010: { value: Platform } }
     fields: {}
-    language: fr  # or en
+    language: en  # or fr
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 1Gi }

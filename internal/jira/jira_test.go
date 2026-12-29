@@ -25,6 +25,9 @@ func TestConfig(t *testing.T) {
 	if err != nil || !j.cloud || j.Browse("OPS-2") != "https://example.atlassian.net/browse/OPS-2" || j.c.Priorities["high"] != "High" || len(j.c.Labels) != 2 {
 		t.Fatal(j, err)
 	}
+	if j.c.Language != "en" {
+		t.Fatal("tickets are in English by default")
+	}
 	for _, bad := range [][]string{{"URL", "http://jira.example.org"}, {"URL", "jira"}, {"TOKEN", ""}, {"PROJECT", `X" OR`}, {"PRIORITIES", "worst=High"}, {"FIELDS", "[]"}, {"LANGUAGE", "xx"}} {
 		if _, err := FromEnv(env(bad...)); err == nil {
 			t.Errorf("%v must be refused", bad)
@@ -56,7 +59,7 @@ func TestCloud(t *testing.T) {
 }
 
 func TestDraft(t *testing.T) {
-	j, err := New(Config{URL: "https://jira.example.org", Token: "t", Project: "OPS"})
+	j, err := New(Config{URL: "https://jira.example.org", Token: "t", Project: "OPS", Language: "fr"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -88,7 +88,7 @@ Environment:
                             type of the tickets, Task by default, and labels separated by commas (serve)
   PATCHSCAPE_JIRA_PRIORITIES priority of each level, as "urgent=Highest,high=High" (serve)
   PATCHSCAPE_JIRA_FIELDS    JSON sent with each ticket, for the fields the project requires (serve)
-  PATCHSCAPE_JIRA_LANGUAGE  language of the tickets, fr by default, or en (serve)
+  PATCHSCAPE_JIRA_LANGUAGE  language of the tickets, en by default, or fr (serve)
   PATCHSCAPE_MCP_SCOPES     scopes an MCP client asks the provider for, separated by spaces (serve)
   PATCHSCAPE_TOKEN          token for the read API: an access token of the provider, or the read token (mcp)
   PATCHSCAPE_TOKEN_COMMAND  command that prints a fresh token, run again when the server refuses it (mcp)

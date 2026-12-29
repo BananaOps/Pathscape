@@ -42,7 +42,7 @@ type Config struct {
 	// Fields are sent as they are with each ticket, for the fields a project
 	// requires: {"parent": {"key": "OPS-1"}}.
 	Fields   map[string]any
-	Language string // fr (default) or en
+	Language string // en (default) or fr
 }
 
 var projectKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
@@ -95,7 +95,7 @@ func New(c Config) (*Client, error) {
 		c.IssueType = "Task"
 	}
 	if c.Language == "" {
-		c.Language = "fr"
+		c.Language = "en"
 	}
 	u, err := url.Parse(c.URL)
 	switch {
