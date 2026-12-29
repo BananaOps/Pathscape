@@ -93,3 +93,16 @@ header{flex-wrap:wrap;padding:10px 14px;gap:8px}h1{font-size:16.5px}.kpi:last-ch
 .gz small{margin-top:6px}
 .via li{font-size:13px;line-height:1.4;word-break:break-word}
 .login .or{text-align:center;color:var(--mut)}.col1 b small.who{display:block;text-align:left;font-weight:400;font-size:12px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:14px}.ph p{max-width:70ch;margin:0}
+.tb.prod .tr{grid-template-columns:minmax(240px,1.8fr) .7fr .9fr 1fr 1.3fr .8fr auto}
+.acts{display:flex;gap:2px;justify-content:flex-end}.nm:disabled{cursor:default}
+.veil{position:fixed;inset:0;background:rgba(16,24,28,.38);display:grid;place-items:center;z-index:50;padding:16px}
+.modal{width:min(720px,100%);max-height:92vh;overflow:auto;padding:22px}.mh{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.mh h2{font-size:20px;margin:0}
+.pf2{display:grid;gap:14px}.pf2 label{display:grid;gap:5px;font-weight:600;font-size:14px}.pf2 input,.pf2 select,.pf2 textarea{font:inherit;font-weight:400;padding:9px 11px;border:1px solid var(--line,#cfdadd);border-radius:10px;background:#fff;width:100%}
+.pf2 fieldset{border:1px solid var(--line,#cfdadd);border-radius:12px;padding:12px 14px;display:grid;gap:10px}.pf2 legend{font-weight:700;font-size:14px;padding:0 6px}
+.row2{display:flex;gap:10px;align-items:end}.row2 .grow{flex:1}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.row3 .span2{grid-column:span 2}
+.pf2 .chk{display:flex;align-items:center;gap:8px;font-weight:500}.pf2 .chk input{width:auto}
+.found{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto}.found button{width:100%;text-align:left;display:grid;padding:8px 10px;border-radius:10px;border:1px solid transparent;background:#f2f6f6;cursor:pointer}.found button:hover{border-color:#7fb9bd}.found small{color:var(--mut)}
+.mf{display:flex;gap:10px;justify-content:flex-end}
+.hist{display:grid;gap:12px;padding-left:18px}.hist small{display:block;color:var(--mut)}.hist ul{margin:6px 0 0;padding-left:16px}
+@media (max-width:760px){.row3{grid-template-columns:1fr}.row3 .span2{grid-column:auto}.ph{flex-direction:column;align-items:flex-start}}

@@ -61,6 +61,7 @@ Copy this list into a new section below and answer every point.
 | Trivy or CycloneDX report from CI | Inventory | Push | No, always `partial` | Later | To study |
 | Trivy CLI on a cluster (`trivy k8s`) | Inventory | Pull, from a machine or a CronJob outside the cluster | To study: it scans only the workloads it can list | Later | To study, for clusters where Trivy Operator cannot be installed |
 | AWS Systems Manager Patch Manager | Inventory | Pull | Partly | 5 | To question: it reports missing patches, not CVEs, and may duplicate Inspector |
+| [Declared products and NVD](#declared-products-and-nvd) | Inventory and enrichment | Declared in Patchscape; CVEs pulled from NVD by product, daily | Yes, on the declared version | 4 | Written |
 | OSV | Enrichment | Pull, by name and version | — | 4 | To study: mapping a declared name to its identifier |
 | endoflife.date | Enrichment | Pull | — | 4 | To study |
 | Jira | Action | Patchscape creates the ticket | — | 3 | To study: without reading the ticket state back, a closed ticket and an open flaw go unnoticed |
@@ -105,6 +106,23 @@ How a way in is judged, in this order:
 Controllers such as Traefik or ingress-nginx often publish no address on their Ingresses: their classes must be described. The controller itself is reached through its own Service or Ingress and is judged like any other workload. A component with several ways in takes the widest: exposed, then unknown, then internal.
 
 Not seen: a pod with `hostNetwork` or `hostPort`, a cloud load balancer created outside Kubernetes, a firewall or WAF in front of a public address. Manual context will correct these cases.
+
+## Declared products and NVD
+
+What no scanner sees: appliances, firewalls, VPN gateways, managed databases, vendor software on a VM, SaaS agents. A person declares the product and its version; Patchscape finds its CVEs.
+
+1. **Assets.** Anything with a CPE name in the NVD dictionary. Not seen: products without a CPE, and CVEs that NVD has not analysed yet. Since 2024 NVD takes days to weeks to add CPE data to new CVEs, so a fresh CVE can be missing: vendor advisories will close this gap later.
+2. **Where the data is.** Declarations: in Patchscape, through the interface and the API (`/api/v1/products`). CVEs: NVD CVE API 2.0, `virtualMatchString=cpe:2.3:<part>:<vendor>:<product>`, which returns every CVE of the product with its configurations. Product names: NVD CPE API 2.0, `keywordSearch`, to help a person pick the right name.
+3. **Pull or push.** Pull, once a day and after each change of a declaration. Patchscape asks for a product, never for a version: what leaves is a list of public product names, not the versions we run nor our CVEs. The search box sends what the person types.
+4. **Completeness.** The declarations are a complete inventory: a product deleted closes its findings as removed. A declared version is treated as scanned, so an upgrade closes what no longer matches, with the new version as evidence, but only while two things hold: NVD answered for this product, and a person confirmed the declaration within `confirmDeclarations` of the triage rules (90 days by default). Otherwise the product is "not verified" and nothing closes.
+5. **Key.** The declaration's identifier, stable across versions. The CPE vendor and product identify the CVEs.
+6. **Access.** Outbound HTTPS to services.nvd.nist.gov. An API key (`PATCHSCAPE_NVD_API_KEY`, free) raises the limit from 5 to 50 requests per 30 seconds; without it Patchscape waits 6 seconds between requests.
+7. **Volume and cost.** One request per page of 2,000 CVEs and per product; then only the CVEs changed since the last success. A large product such as an operating system is a few pages the first time.
+8. **Failure.** A product whose request fails keeps its last CVEs and the error shows next to it; its findings stay open and none are added.
+9. **Test data.** `internal/api` serves a fake NVD with neutral products (`acme:widget`).
+10. **Upkeep.** The NVD API changes rarely and announces it. The risk is in the data: missing or wrong CPE configurations.
+
+How a CVE matches a declared version: any vulnerable CPE criterion of the same vendor and product whose version equals the declared one, or whose range contains it. A criterion whose version is `-` (not applicable) matches hardware only: for software it is mostly a distribution package, and matched every version of PostgreSQL in a trial. Platform conditions (an application "running on" an OS) are ignored, so a match may be too wide but never too narrow. The fixed version is `versionEndExcluding` when NVD gives it. Versions compare by numbers and words: `7.2.10` is after `7.2.9`, `2.0` after `2.0rc1`.
 
 ## CISA KEV
 

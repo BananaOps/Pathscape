@@ -32,6 +32,10 @@ type Result struct {
 // A failed scan, a partial inventory or a target that is not scanned yet never
 // closes anything.
 func (s *Store) Ingest(ctx context.Context, source int64, r *ingest.Report) (Result, error) {
+	return s.ingest(ctx, source, r, false)
+}
+
+func (s *Store) ingest(ctx context.Context, source int64, r *ingest.Report, allowEmpty bool) (Result, error) {
 	var res Result
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// One report at a time for each source.
@@ -45,7 +49,7 @@ func (s *Store) Ingest(ctx context.Context, source int64, r *ingest.Report) (Res
 		if r.Status != ingest.Failed && last != nil && r.StartedAt.Before(*last) {
 			return ErrStale
 		}
-		if r.Status == ingest.Success && len(r.Components) == 0 {
+		if r.Status == ingest.Success && len(r.Components) == 0 && !allowEmpty {
 			var known bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM components WHERE source_id = $1 AND gone_at IS NULL)`, source).Scan(&known); err != nil {
 				return err

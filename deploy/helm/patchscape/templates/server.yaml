@@ -50,6 +50,8 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            - name: PATCHSCAPE_NVD_API_KEY
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: nvd-api-key, optional: true } }
             {{- with .Values.server.feeds }}
             {{- if not .enabled }}
             - name: PATCHSCAPE_FEEDS

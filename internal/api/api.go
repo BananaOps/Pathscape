@@ -23,16 +23,18 @@ import (
 const maxReport = 256 << 20
 
 type server struct {
-	store *store.Store
-	log   *slog.Logger
-	auth  *auth.Auth
-	rules triage.Rules
+	store    *store.Store
+	log      *slog.Logger
+	auth     *auth.Auth
+	rules    triage.Rules
+	products Products
 }
 
 // New returns the handler. The inventory lists unpatched flaws, so every read
 // needs an identity with a role.
-func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules) http.Handler {
-	a := &server{s, log, au, rules}
+// products may be nil: declarations then work, without refresh nor search.
+func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, products Products) http.Handler {
+	a := &server{s, log, au, rules, products}
 	mux := http.NewServeMux()
 	au.Routes(mux)
 	mux.HandleFunc("GET /api/v1/me", a.read(func(r *http.Request) (any, error) { return r.Context().Value(identityKey{}), nil }))
@@ -64,6 +66,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules) ht
 	mux.HandleFunc("GET /api/v1/sources", a.read(func(r *http.Request) (any, error) { return s.Sources(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/feeds", a.read(func(r *http.Request) (any, error) { return s.Feeds(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/triage", a.read(func(r *http.Request) (any, error) { return a.rules, nil }))
+	a.productRoutes(mux)
 	// Browsers send the session cookie with every request: refuse changes
 	// that come from another site. Collectors send no such headers.
 	return http.NewCrossOriginProtection().Handler(mux)
@@ -96,8 +99,16 @@ func (a *server) read(get func(*http.Request) (any, error)) http.HandlerFunc {
 		}
 		r = r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
 		v, err := get(r)
-		if errors.Is(err, store.ErrNotFound) {
+		var bad badRequest
+		switch {
+		case errors.Is(err, store.ErrNotFound):
 			fail(w, http.StatusNotFound, "not found")
+			return
+		case errors.Is(err, errRole):
+			fail(w, http.StatusForbidden, err.Error())
+			return
+		case errors.As(err, &bad):
+			fail(w, http.StatusBadRequest, bad.Error())
 			return
 		}
 		if err != nil {

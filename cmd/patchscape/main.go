@@ -16,6 +16,8 @@ import (
 	"github.com/bananaops/patchscape/internal/auth"
 	"github.com/bananaops/patchscape/internal/collector"
 	"github.com/bananaops/patchscape/internal/feeds"
+	"github.com/bananaops/patchscape/internal/nvd"
+	"github.com/bananaops/patchscape/internal/products"
 	"github.com/bananaops/patchscape/internal/store"
 	"github.com/bananaops/patchscape/internal/triage"
 	"github.com/bananaops/patchscape/web"
@@ -48,7 +50,10 @@ Environment:
                             "public=exposed,private=internal" (collect)
   PATCHSCAPE_NODE_PORTS     exposure of NodePort Services: unknown (default), exposed or internal (collect)
   PATCHSCAPE_TRIAGE_RULES   file of triage rules, built-in defaults if unset (serve)
-  PATCHSCAPE_FEEDS          "off" to never download the public feeds (serve)
+  PATCHSCAPE_FEEDS          "off" to never download the public feeds nor ask NVD (serve)
+  PATCHSCAPE_NVD_API_KEY    NVD API key, optional: raises its rate limit (serve)
+  PATCHSCAPE_NVD_CVE_URL, PATCHSCAPE_NVD_CPE_URL
+                            addresses of the NVD API, to use a mirror (serve)
   PATCHSCAPE_KEV_URL        address of the KEV catalogue, to use a mirror (serve, feeds)
   PATCHSCAPE_EPSS_URL       address of the EPSS file, to use a mirror (serve, feeds)
 `
@@ -136,8 +141,12 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	var prod *products.Service
 	if os.Getenv("PATCHSCAPE_FEEDS") != "off" {
 		go feedLoop(ctx, s, log)
+		client := &nvd.Client{APIKey: os.Getenv("PATCHSCAPE_NVD_API_KEY"), CVEURL: os.Getenv("PATCHSCAPE_NVD_CVE_URL"), CPEURL: os.Getenv("PATCHSCAPE_NVD_CPE_URL")}
+		prod = products.New(s, client, log, rules.DeclarationMaxAge())
+		go prod.Run(ctx)
 	}
 	addr := os.Getenv("PATCHSCAPE_LISTEN")
 	if addr == "" {
@@ -147,7 +156,11 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	apiHandler, mux := api.New(s, log, au, rules), http.NewServeMux()
+	var p api.Products
+	if prod != nil {
+		p = prod
+	}
+	apiHandler, mux := api.New(s, log, au, rules, p), http.NewServeMux()
 	for _, p := range []string{"/api/", "/auth/", "/healthz", "/readyz"} {
 		mux.Handle(p, apiHandler)
 	}

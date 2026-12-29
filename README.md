@@ -64,16 +64,26 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `GET /api/v1/components/{id}/findings` | Open findings of a component |
 | `GET /api/v1/vulnerabilities` | Open vulnerabilities, with triage level, KEV, EPSS, worst severity and the number of components they reach |
 | `GET /api/v1/vulnerabilities/{id}/findings` | Components affected by a CVE |
+| `GET /api/v1/products` | Declared products, with the state of their CVE lookup |
+| `POST /api/v1/products`, `PUT`, `DELETE /api/v1/products/{id}` | Declare, change or remove a product (roles ops, security, admin) |
+| `POST /api/v1/products/{id}/confirm` | Confirm that the declared version is still the one in service |
+| `GET /api/v1/products/{id}/events` | Who changed a declaration, and how |
+| `GET /api/v1/cpe?q=` | Product names of the NVD dictionary, to declare a product |
 | `GET /api/v1/sources` | Health and coverage of each source |
 | `GET /api/v1/feeds` | Health of the public feeds (KEV, EPSS) |
 | `GET /api/v1/triage` | Triage rules in force |
 | `POST /api/v1/reports` | Report of a connector, with the token of its source |
 
+## Declared products
+
+What no scanner sees, such as firewalls, VPN gateways, managed databases or vendor software, is declared in the "Produits" view: product name from the NVD dictionary, version in service, location, exposure. Patchscape fetches the CVEs of the product from NVD every day and keeps those that affect the declared version. A new version closes what no longer applies. A declaration nobody confirmed for 90 days (`confirmDeclarations` in the triage rules) becomes "not verified". How it works and its limits: [docs/integrations.md](docs/integrations.md#declared-products-and-nvd).
+
 ## Known limits
 
 - Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
 - The server downloads the KEV catalogue and the EPSS file from the Internet every day; set a mirror or turn it off in the chart (`server.feeds`).
-- Roles are read but every role can only read for now: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
+- NVD adds product data to new CVEs with a delay of days or weeks: a recent CVE of a declared product can be missing.
+- Roles are read; ops, security and admin can declare products, the other changes come next: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.
 - Trivy Operator settings that hide findings, such as a severity filter, hide them here too.
 

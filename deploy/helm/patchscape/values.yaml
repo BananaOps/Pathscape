@@ -4,8 +4,9 @@ image:
 
 server:
   enabled: true
-  # Secret with the keys database-url, oidc-client-secret (single sign-on) and,
-  # for a trial only, read-token: a shared token that opens the read API.
+  # Secret with the keys database-url, oidc-client-secret (single sign-on),
+  # nvd-api-key (optional, raises the NVD rate limit for declared products)
+  # and, for a trial only, read-token: a shared token that opens the read API.
   existingSecret: ""
   # Single sign-on with OpenID Connect: on when issuer is set.
   oidc:
@@ -35,8 +36,10 @@ server:
   #   unknownExposure: exposed   # or internal
   #   deadlines: { urgent: 72h, high: 336h, planned: 720h }
   triageRules: {}
-  # Public feeds (CISA KEV, EPSS), downloaded at start then every day. The
-  # server needs to reach them, or a mirror.
+  # Public feeds (CISA KEV, EPSS) downloaded at start then every day, and
+  # the NVD API for declared products. The server needs to reach them, or
+  # mirrors. Off: no Internet access at all, and declared products stay
+  # unverified.
   feeds:
     enabled: true
     kevUrl: ""

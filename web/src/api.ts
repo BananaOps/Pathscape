@@ -84,6 +84,7 @@ export interface Rules {
   epssThreshold: number;
   unknownExposure: 'exposed' | 'internal';
   deadlines: { urgent: string; high: string; planned: string };
+  confirmDeclarations: string;
 }
 
 export interface Source {
@@ -123,6 +124,55 @@ async function get<T>(path: string, t = token.get()): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.json() as Promise<T>;
 }
+
+// Sends a change; the server's message explains a refusal.
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const t = token.get();
+  const headers: Record<string, string> = body !== undefined ? { 'Content-Type': 'application/json' } : {};
+  if (t) headers.Authorization = 'Bearer ' + t;
+  const res = await fetch('/api/v1/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  if (res.status === 401) throw new Unauthorized();
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `${res.status} ${res.statusText}`);
+  return res.json() as Promise<T>;
+}
+
+export interface ProductInput {
+  name: string;
+  part: 'a' | 'o' | 'h';
+  vendor: string;
+  product: string;
+  version: string;
+  location: string;
+  exposure: Exposure;
+  endOfSupport: boolean;
+  owner: string;
+  notes: string;
+}
+
+export interface Product extends ProductInput {
+  id: number;
+  confirmedAt: string;
+  confirmedBy: string;
+  updatedAt: string;
+  nvdSuccess: string | null;
+  nvdError: string;
+  cves: number;
+  componentId: number | null;
+}
+
+export interface CpeName { part: 'a' | 'o' | 'h'; vendor: string; product: string; title: string }
+
+export interface ProductEvent { at: string; subject: string; name: string; action: 'created' | 'updated' | 'confirmed' | 'deleted'; data: { before?: Partial<ProductInput>; after?: Partial<ProductInput> } }
+
+export const products = {
+  list: () => get<Product[]>('products'),
+  events: (id: number) => get<ProductEvent[]>(`products/${id}/events`),
+  create: (p: ProductInput) => send<Product>('POST', 'products', p),
+  update: (id: number, p: ProductInput) => send<Product>('PUT', `products/${id}`, p),
+  confirm: (id: number) => send<Product>('POST', `products/${id}/confirm`),
+  remove: (id: number) => send<unknown>('DELETE', `products/${id}`),
+  search: (q: string) => get<CpeName[]>('cpe?q=' + encodeURIComponent(q)),
+};
 
 export const auth = {
   config: async (): Promise<{ sso: boolean; token: boolean }> => (await fetch('/auth/config')).json(),

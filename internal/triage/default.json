@@ -6,5 +6,6 @@
     "urgent": "72h",
     "high": "336h",
     "planned": "720h"
-  }
+  },
+  "confirmDeclarations": "2160h"
 }

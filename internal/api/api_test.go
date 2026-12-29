@@ -77,7 +77,7 @@ func setupWith(t *testing.T, cfg auth.Config) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = New(s, log, au, triage.Default())
+	h = New(s, log, au, triage.Default(), nil)
 	t.Cleanup(srv.Close)
 	return &env{t, srv.URL, token, db, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }

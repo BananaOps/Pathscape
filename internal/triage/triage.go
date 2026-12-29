@@ -62,7 +62,13 @@ type Rules struct {
 		High    duration `json:"high"`
 		Planned duration `json:"planned"`
 	} `json:"deadlines"`
+	// ConfirmDeclarations is how long a declared product stays verified
+	// after a person last confirmed its version. Zero: forever.
+	ConfirmDeclarations duration `json:"confirmDeclarations"`
 }
+
+// DeclarationMaxAge returns ConfirmDeclarations.
+func (r Rules) DeclarationMaxAge() time.Duration { return r.ConfirmDeclarations.Duration }
 
 type duration struct{ time.Duration }
 
