@@ -13,7 +13,10 @@ const Q = (x: number, y: number, h: number): [number, number] => { const p = iso
 // Internet stands left of the first zone.
 const NET = { x: -1.3, y: 0.6 };
 
-interface Zone { id: string; name: string; sub: string; x: number; y: number; w: number; h: number; items: Component[] }
+interface Zone { id: string; name: string; sub: string; x: number; y: number; w: number; h: number; items: Component[]; exposed: number }
+
+// Order towards the edge that faces Internet: exposed, reached, the rest.
+const edge = (c: Component) => (c.exposure === 'exposed' ? 0 : c.reached ? 1 : 2);
 
 // A source: one cluster, or the declared products, on its own plate.
 interface Region { name: string; x: number; y: number; w: number; h: number }
@@ -28,24 +31,29 @@ function layout(list: Component[]): { zones: Zone[]; regions: Region[] } {
   }
   const zones: Zone[] = [], regions: Region[] = [];
   const many = bySource.size > 1;
-  const plates: { source: string; zs: Zone[]; w: number; h: number }[] = [];
+  const plates: { source: string; zs: Zone[]; w: number; h: number; exposed: number }[] = [];
   for (const [source, groups] of [...bySource.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const zs = [...groups.entries()].map(([id, items]) => {
       const w = Math.min(6, Math.max(2, Math.ceil(Math.sqrt(items.length))));
-      items.sort((a, b) => levelOf(a) - levelOf(b) || total_(b) - total_(a) || a.name.localeCompare(b.name));
-      return { id, name: items[0].location || '–', sub: source, w, h: Math.max(1, Math.ceil(items.length / w)), items, x: 0, y: 0 };
-    }).sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+      // Exposed first, then what Internet reaches through links: they fill
+      // the first column, on the edge that faces Internet.
+      items.sort((a, b) => edge(a) - edge(b) || levelOf(a) - levelOf(b) || total_(b) - total_(a) || a.name.localeCompare(b.name));
+      return { id, name: items[0].location || '–', sub: source, w, h: Math.max(1, Math.ceil(items.length / w)), items, x: 0, y: 0, exposed: items.filter((c) => edge(c) < 2).length };
+    }).sort((a, b) => b.exposed - a.exposed || b.items.length - a.items.length || a.name.localeCompare(b.name));
     const area = zs.reduce((s, z) => s + (z.w + 0.6) * (z.h + 0.9), 0), maxW = Math.max(many ? 3 : 8, Math.sqrt(area) * 1.15);
     const pad = many ? 0.8 : 0;
-    let x = pad, y = pad, rowH = 0, right = 0;
+    // Zones in columns along the edge that faces Internet: the first
+    // column, with the exposed zones, runs along that edge.
+    let x = pad, y = pad, colW = 0, bottom = 0;
     for (const z of zs) {
-      if (x > pad && x + z.w > maxW + pad) { x = pad; y += rowH + 0.9; rowH = 0; }
-      z.x = x; z.y = y; x += z.w + 0.6; rowH = Math.max(rowH, z.h); right = Math.max(right, x);
+      if (y > pad && y + z.h > maxW + pad) { y = pad; x += colW + 0.6; colW = 0; }
+      z.x = x; z.y = y; y += z.h + 0.9; colW = Math.max(colW, z.w); bottom = Math.max(bottom, y);
     }
-    plates.push({ source, zs, w: right - 0.6 + pad, h: y + rowH + 0.5 + pad });
+    plates.push({ source, zs, w: x + colW + pad, h: bottom - 0.4 + pad, exposed: zs.reduce((s, z) => s + z.exposed, 0) });
   }
-  // Plates in rows, largest first, the whole close to a square.
-  plates.sort((a, b) => b.w * b.h - a.w * a.h);
+  // Plates in rows, those with exposed components first, near Internet,
+  // then the largest, the whole close to a square.
+  plates.sort((a, b) => Number(b.exposed > 0) - Number(a.exposed > 0) || b.w * b.h - a.w * a.h);
   const rowMax = Math.max(...plates.map((p) => p.w), Math.sqrt(plates.reduce((s, p) => s + (p.w + 1.2) * (p.h + 1.2), 0)) * 1.1);
   let px = 0, py = 0, ph = 0;
   for (const p of plates) {
@@ -227,7 +235,8 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
   const zref = useRef(zoomAt); zref.current = zoomAt;
   useEffect(() => { const el = svg.current!, h = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(); zref.current(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }; el.addEventListener('wheel', h, { passive: false }); return () => el.removeEventListener('wheel', h); }, []);
 
-  const nodes = zones.flatMap((z) => z.items.map((n, i) => ({ n, x: z.x + (i % z.w) + 0.5, y: z.y + Math.floor(i / z.w) + 0.5 }))).sort((a, b) => a.x + a.y - b.x - b.y);
+  // Column by column: the first column, facing Internet, holds the exposed.
+  const nodes = zones.flatMap((z) => z.items.map((n, i) => ({ n, x: z.x + Math.floor(i / z.h) + 0.5, y: z.y + (i % z.h) + 0.5 }))).sort((a, b) => a.x + a.y - b.x - b.y);
   const at = new Map<number | 'net', Pt>(nodes.map(({ n, x, y }) => [n.id, { x, y }])); at.set('net', NET);
   const foc = hot ?? sel;
   const lit = (e: Edge) => foc !== null && (e.b === foc || e.a === foc || edges.some((f) => f.b === foc && f.a === e.b));
