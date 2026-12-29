@@ -197,21 +197,32 @@ type Vulnerability struct {
 // Vulnerabilities lists open vulnerabilities, the worst and widest first.
 func (s *Store) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT v.id, v.title, v.link,
-			(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'])[min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity))] AS severity,
-			max(f.score) AS score, count(DISTINCT t.component_id)::int AS components,
-			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at,
+		WITH place AS MATERIALIZED (
+			-- What each target brings: few rows, worked out once.
+			SELECT t.id AS target_id, c.id AS component_id, c.exposure, r.id IS NOT NULL AS reached, coalesce(x.critical, false) AS critical
+			FROM targets t JOIN components c ON c.id = t.component_id
+			LEFT JOIN reached r ON r.id = c.id LEFT JOIN component_context x ON x.component_id = c.id
+		), one AS MATERIALIZED (
+			-- One row for each vulnerability of a component.
+			SELECT f.vulnerability_id, p.component_id,
+				min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity)) AS severity, max(f.score) AS score,
+				bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at,
+				min(CASE p.exposure WHEN 'exposed' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END) AS exposure, bool_or(p.reached) AS reached, bool_or(p.critical) AS critical
+			FROM findings f JOIN place p ON p.target_id = f.target_id
+			WHERE f.closed_at IS NULL GROUP BY f.vulnerability_id, p.component_id
+		), g AS MATERIALIZED (
+			SELECT vulnerability_id, min(severity) AS severity, max(score) AS score, count(*)::int AS components, bool_or(fixable) AS fixable,
+				min(opened_at) AS opened_at, min(exposure) AS exposure, bool_or(reached) AS reached, bool_or(critical) AS critical
+			FROM one GROUP BY vulnerability_id
+		)
+		SELECT v.id, v.title, v.link, (ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'])[g.severity] AS severity,
+			g.score, g.components, g.fixable, g.opened_at,
 			k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, coalesce(k.ransomware, false) AS ransomware,
 			e.score::float8 AS epss, e.percentile::float8 AS epss_percentile,
-			CASE WHEN bool_or(c.exposure = 'exposed') THEN 'exposed' WHEN bool_or(c.exposure = 'unknown') THEN 'unknown' ELSE 'internal' END AS exposure,
-			bool_or(EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id)) AS reached,
-			bool_or(coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false)) AS business_critical
-		FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
-		JOIN vulnerabilities v ON v.id = f.vulnerability_id
+			(ARRAY['exposed','unknown','internal'])[g.exposure] AS exposure, g.reached, g.critical AS business_critical
+		FROM g JOIN vulnerabilities v ON v.id = g.vulnerability_id
 		LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
-		WHERE f.closed_at IS NULL
-		GROUP BY v.id, k.cve_id, e.cve_id
-		ORDER BY min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity)), components DESC, max(f.score) DESC NULLS LAST, v.id`)
+		ORDER BY g.severity, g.components DESC, g.score DESC NULLS LAST, v.id`)
 	if err != nil {
 		return nil, err
 	}

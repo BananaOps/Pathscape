@@ -1,5 +1,5 @@
 import { KINDS } from './map';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History } from 'lucide-react';
 import { api, context, type Component, type ContextEvent, type Finding, type Link } from './api';
 import { LV, LEVEL, REASON, SEVI, EXPO, Err, Tabs, tabPanel, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
@@ -126,18 +126,22 @@ function Ctx({ c, canWrite, reload }: { c: Component; canWrite: boolean; reload?
   const [err, setErr] = useState('');
   const [hist, setHist] = useState<ContextEvent[] | null>(null);
   useEffect(() => { setOwner(c.owner); setHist(null); }, [c.id, c.owner]);
+  // Never disabled while it saves: a disabled field loses the focus.
+  const [asked, setAsked] = useState<boolean | null>(null), field = useRef<HTMLInputElement>(null);
+  useEffect(() => setAsked(null), [c.businessCritical]);
   const save = async (ch: { critical?: boolean; owner?: string }) => {
+    if (busy) return;
     setBusy(true); setErr('');
-    try { await context.set(c.id, ch); setHist(null); reload?.(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try { await context.set(c.id, ch); setHist(null); reload?.(); } catch (e) { setAsked(null); setErr((e as Error).message); } finally { setBusy(false); }
   };
   const showHist = () => (hist ? setHist(null) : context.events(c.id).then(setHist, (e: Error) => setErr(e.message)));
   return <>
     <h3>Contexte</h3>
     {canWrite ? <div className="ctx">
-      <label className="sw"><input type="checkbox" checked={c.businessCritical} disabled={busy} onChange={(e) => save({ critical: e.target.checked })} /><span>Critique pour l’activité</span></label>
-      <form onSubmit={(e) => { e.preventDefault(); save({ owner }); }}>
-        <input value={owner} maxLength={200} placeholder="Équipe ou personne propriétaire" aria-label="Propriétaire" onChange={(e) => setOwner(e.target.value)} />
-        {owner.trim() !== c.owner && <button className="btn sm" disabled={busy}>Enregistrer</button>}
+      <label className="sw"><input type="checkbox" checked={asked ?? c.businessCritical} aria-busy={busy} onChange={(e) => { if (!busy) { setAsked(e.target.checked); save({ critical: e.target.checked }); } }} /><span>Critique pour l’activité</span></label>
+      <form onSubmit={(e) => { e.preventDefault(); field.current?.focus(); save({ owner }); }}>
+        <input ref={field} value={owner} maxLength={200} placeholder="Équipe ou personne propriétaire" aria-label="Propriétaire" onChange={(e) => setOwner(e.target.value)} />
+        {owner.trim() !== c.owner && <button className="btn sm" aria-disabled={busy}>Enregistrer</button>}
       </form>
     </div> : <p className="muted">{c.businessCritical ? 'Critique pour l’activité.' : 'Pas marqué critique.'} Les rôles ops, security et admin peuvent le changer.</p>}
     {c.businessCritical && <p className="muted small">Un composant critique est trié comme un composant exposé.</p>}

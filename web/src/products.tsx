@@ -80,7 +80,7 @@ function Version({ v, open, goCve }: { v: ProductVersion; open: (id: number) => 
         <span role="cell"><Pill k={LEVEL[c.level] ?? 4} /></span>
         <span role="cell" style={{ color: SEVI[c.severity] }}>{SEVN[c.severity]}{c.score != null ? ` · ${c.score}` : ''}</span>
         <span role="cell">{c.kev ? <Kev /> : <span className="muted">EPSS {pct(c.epss)}</span>}</span>
-        <span role="cell">{c.fixed ? <code>{c.fixed}</code> : <span className="muted">aucun correctif</span>}</span>
+        <span role="cell" data-l="Corrigée en">{c.fixed ? <code>{c.fixed}</code> : <span className="muted">aucun correctif</span>}</span>
       </div>)}
     </div>}
     {v.cves.length > 12 && <button className="lnk" onClick={() => setAll(!all)}>{all ? 'Réduire' : `Voir les ${v.cves.length} CVE`}</button>}
@@ -128,13 +128,13 @@ function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Compo
         const stale = maxAge > 0 && (Date.now() - new Date(p.confirmedAt).getTime()) / 3600e3 > maxAge;
         return <div key={p.id} className="tr" role="row">
           <span role="cell"><button className="nm" onClick={() => c && open(c.id)} disabled={!c}><span className="tile" style={{ width: 38, height: 38, background: LV[k].c, color: LV[k].t }}><Box size={20} aria-hidden="true" /></span><span><strong>{p.name}</strong><small>{p.vendor}:{p.product} · {PART[p.part]}{p.location ? ' · ' + p.location : ''}</small></span></button></span>
-          <span role="cell"><code>{p.version}</code></span>
+          <span role="cell" data-l="Version"><code>{p.version}</code></span>
           <span role="cell">{c ? <Pill k={k} /> : <span className="muted">en attente</span>}</span>
           <span role="cell">{c ? <Bars c={c} /> : '–'}</span>
           <span role="cell" className="badges"><Expo x={p.exposure} />{p.endOfSupport && <Eol />}
             {p.nvdError ? <span className="tag warn" title={p.nvdError}><CircleAlert size={14} aria-hidden="true" />NVD en échec</span>
               : !p.nvdSuccess ? <span className="tag cyan"><Loader size={14} aria-hidden="true" />Recherche des CVE</span> : null}</span>
-          <span role="cell" className={stale ? 'due late' : 'muted'} title={`par ${p.confirmedBy}`}>{stale ? 'à reconfirmer' : ago(p.confirmedAt)}</span>
+          <span role="cell" data-l="Confirmé" className={stale ? 'due late' : 'muted'} title={`par ${p.confirmedBy}`}>{stale ? 'à reconfirmer' : ago(p.confirmedAt)}</span>
           <span role="cell" className="acts">
             {can && <button className="icb" title="Confirmer la version" aria-label={`Confirmer la version de ${p.name}`} onClick={() => act(() => products.confirm(p.id))}><BadgeCheck size={18} /></button>}
             {can && <button className="icb" title="Modifier" aria-label={`Modifier ${p.name}`} onClick={() => setEdit(p)}><Pencil size={18} /></button>}

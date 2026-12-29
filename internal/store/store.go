@@ -33,8 +33,11 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	}
 	// Compiling these queries takes PostgreSQL longer than running them:
 	// the list of components went from a second to under a tenth.
-	if _, ok := cfg.ConnConfig.RuntimeParams["jit"]; !ok {
-		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	// The default 4 MB makes it sort the findings on disk.
+	for k, v := range map[string]string{"jit": "off", "work_mem": "32MB"} {
+		if _, ok := cfg.ConnConfig.RuntimeParams[k]; !ok {
+			cfg.ConnConfig.RuntimeParams[k] = v
+		}
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

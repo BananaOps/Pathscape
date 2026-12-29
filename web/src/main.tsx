@@ -4,7 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck } from 'lucide-react';
 import { api, auth, links as linksApi, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
-import { LV, levelOf, Tile, Err, useSettled } from './ui';
+import { LV, levelOf, pl, Tile, Err, useSettled } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
 import { ProductsView } from './products';
@@ -146,6 +146,7 @@ function App() {
   const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
   return <MotionConfig reducedMotion="user"><div className={'shell' + (slim ? ' slim' : '')}>
+    <button className="skip" onClick={() => document.querySelector('main')?.focus()}>Aller au contenu</button>
     <aside className="nav"><div className="brand"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
       <nav aria-label="Vues">{VIEWS.map(([id, n, I]) => <button key={id} title={n} aria-current={view === id ? 'page' : undefined} onClick={() => nav(id)}>{view === id && <motion.span layoutId="tab" className="tab" transition={spring} />}<I size={20} aria-hidden="true" /><b>{n}</b>{badge[id] !== undefined && <em><NumberFlow value={badge[id]!} /></em>}</button>)}</nav>
       <div className="stt"><p>Sources</p>{sources.slice(0, 5).map((s) => <div key={s.name}><Plug size={16} aria-hidden="true" /><span>{s.name}<small>{s.status ?? 'aucun rapport'}</small></span></div>)}</div>
@@ -155,7 +156,7 @@ function App() {
     <div className="main">
       <header><h1 ref={h1} tabIndex={-1}>{title}</h1>
         <GlobalSearch list={all} open={open} cve={goCve} />
-        <button className="icb" aria-label="Recharger" title="Recharger" onClick={load} disabled={busy}><RefreshCw size={18} className={busy ? 'rot' : ''} aria-hidden="true" /></button>
+        <button className="icb" aria-label="Recharger" title="Recharger" onClick={() => { if (!busy) load(); }} aria-disabled={busy}><RefreshCw size={18} className={busy ? 'rot' : ''} aria-hidden="true" /></button>
         <button className="icb leave" aria-label={`Se déconnecter ${me.name}`} title="Se déconnecter" onClick={logout}><LogOut size={18} aria-hidden="true" /></button>
       </header>
       {err && <Err bar>{err}</Err>}
@@ -163,8 +164,9 @@ function App() {
         {LV.map((l, k) => { const n = base.filter((c) => levelOf(c) === k).length, I = l.i; return n > 0 && <button key={l.name} aria-pressed={lv === k} onClick={() => setLv(lv === k ? -1 : k)}><span style={{ background: l.c, color: l.t }}><I size={15} aria-hidden="true" /></span>{l.name}<strong><NumberFlow value={n} /></strong></button>; })}
         {srcs.length > 1 && <label><Plug size={17} aria-hidden="true" /><select aria-label="Source" value={src} onChange={(e) => { setSrc(e.target.value); setPlace(''); }}><option value="">Toutes les sources</option>{srcs.map((s) => <option key={s}>{s}</option>)}</select></label>}
         <label><Layers size={17} aria-hidden="true" /><select aria-label="Emplacement" value={place} onChange={(e) => setPlace(e.target.value)}><option value="">Tous les emplacements</option>{places.map((p) => <option key={p}>{p}</option>)}</select></label>
+        <span className="sr" role="status">{comps ? pl(list.length, 'composant affiché', 'composants affichés') : ''}</span>
       </div>}
-      <main key={view}>
+      <main key={view} tabIndex={-1}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
         {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
         {comps && view === 'sum' && <Summary list={list} rev={rev} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}

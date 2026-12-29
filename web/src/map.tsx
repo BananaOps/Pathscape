@@ -191,6 +191,7 @@ function reachOf(all: Component[], links: Link[]): Set<number> {
   return reach;
 }
 
+type Cam = { x: number; y: number; z: number };
 export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge = 0 }: { list: Component[]; all: Component[]; sel: number | null; open: (id: number) => void; me: Me | null; links: Link[]; reloadLinks: () => void; maxAge?: number }) {
   const stale = (l: Link) => maxAge > 0 && (Date.now() - new Date(l.confirmedAt).getTime()) / 3600e3 > maxAge;
   const can = !!me && me.roles.some((r) => WRITERS.includes(r));
@@ -212,7 +213,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
   const shown = useMemo(() => new Set(list.map((c) => c.id)), [list]);
   const svg = useRef<SVGSVGElement>(null);
   const [box, setBox] = useState<[number, number]>([1000, 640]);
-  const [cam, setCam] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [cam, setCam] = useState<Cam | null>(null);
   const [names, setNames] = useState(true);
   const [paths, setPaths] = useState(true);
   const edges = useMemo(() => edgesOf(all), [all]);
@@ -231,8 +232,15 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
   const W = box[0] - (sel ? Math.min(420, box[0] * 0.4) : 0), H = box[1] - 70;
   const fz = Math.max(0.05, Math.min(1.25, W / (x1 - x0), H / (y1 - y0)));
   const fit = { z: fz, x: W / 2 - fz * (x0 + x1) / 2, y: 40 + H / 2 - fz * (y0 + y1) / 2 }, c = cam ?? fit;
-  const zoomAt = (f: number, px = box[0] / 2, py = box[1] / 2) => setCam((s) => { const o = s ?? fit, z = Math.min(3, Math.max(0.04, o.z * f)), k = z / o.z; return { z, x: px - (px - o.x) * k, y: py - (py - o.y) * k }; });
-  const zref = useRef(zoomAt); zref.current = zoomAt;
+  // A gesture moves the layer itself; React draws again when it settles.
+  const layer = useRef<SVGGElement>(null), live = useRef<Cam | null>(null), timer = useRef(0);
+  const put = (v: Cam) => { layer.current!.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`; };
+  const jump = (v: Cam | null) => { clearTimeout(timer.current); live.current = null; setCam(v); };
+  const move = (v: Cam) => { live.current = v; put(v); clearTimeout(timer.current); timer.current = window.setTimeout(() => jump(v), 120); };
+  useLayoutEffect(() => { if (!live.current) put(c); });
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const zoomed = (f: number, px = box[0] / 2, py = box[1] / 2): Cam => { const o = live.current ?? c, z = Math.min(3, Math.max(0.04, o.z * f)), k = z / o.z; return { z, x: px - (px - o.x) * k, y: py - (py - o.y) * k }; };
+  const wheel = (f: number, x: number, y: number) => move(zoomed(f, x, y)), zref = useRef(wheel); zref.current = wheel;
   useEffect(() => { const el = svg.current!, h = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(); zref.current(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }; el.addEventListener('wheel', h, { passive: false }); return () => el.removeEventListener('wheel', h); }, []);
 
   // Column by column: the first column, facing Internet, holds the exposed.
@@ -265,25 +273,22 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
     const pts = [iso(z.x, z.y), iso(z.x + z.w, z.y), iso(z.x, z.y + z.h + 0.5), iso(z.x + z.w, z.y + z.h + 0.5)];
     const ax = Math.min(...pts.map((p) => p[0])) - 40, bx = Math.max(...pts.map((p) => p[0])) + 40, ay = Math.min(...pts.map((p) => p[1])) - 90, by = Math.max(...pts.map((p) => p[1])) + 60;
     const z2 = Math.max(0.6, Math.min(1.1, W / (bx - ax), H / (by - ay)));
-    setCam({ z: z2, x: W / 2 - z2 * (ax + bx) / 2, y: 40 + H / 2 - z2 * (ay + by) / 2 });
+    jump({ z: z2, x: W / 2 - z2 * (ax + bx) / 2, y: 40 + H / 2 - z2 * (ay + by) / 2 });
   };
-  const showNames = names && c.z > 0.85, ls = Math.max(1, Math.min(2.4, 0.84 / c.z));
+  // The size of labels follows the zoom by steps, so that zooming and moving
+  // change one transform and keep the drawing.
+  const zq = 2 ** (Math.round(Math.log2(c.z) * 4) / 4);
+  const showNames = names && c.z > 0.85, ls = Math.max(1, Math.min(2.4, 0.84 / zq));
   const key = (fn: () => void) => (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 
-  return <section className="stage" aria-label="Carte des composants par emplacement">
-    <svg ref={svg} role="group" aria-label="Carte" className={drag.current?.on ? 'moving' : ''}
-      onPointerDown={(e) => { if (!e.button) drag.current = { x: e.clientX, y: e.clientY, c, on: false }; }}
-      onPointerMove={(e) => { const s = drag.current; if (!s) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.on && Math.abs(dx) + Math.abs(dy) < 6) return; if (!s.on) { s.on = true; svg.current!.setPointerCapture(e.pointerId); } setCam({ z: s.c.z, x: s.c.x + dx, y: s.c.y + dy }); }}
-      onPointerUp={() => { const s = drag.current; drag.current = null; if (s?.on) { const block = (ev: Event) => { ev.stopPropagation(); }; window.addEventListener('click', block, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', block, { capture: true }), 0); } }}>
-      <defs><pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="var(--map-dot)" /></pattern></defs>
-      <rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none" />
-      <g style={{ transform: `translate(${c.x}px,${c.y}px) scale(${c.z})` }}>
+  const act = useRef({ pick, zoomTo }); act.current = { pick, zoomTo };
+  const scene = useMemo(() => <>
         {regions.length > 1 && regions.map((r) => {
           const a = iso(r.x, r.y), b = iso(r.x + r.w, r.y), d = iso(r.x + r.w, r.y + r.h), e = iso(r.x, r.y + r.h), q = 22, t = iso(r.x + 0.3, r.y + 0.35);
           return <g key={r.name} pointerEvents="none">
             <path fill="var(--map-plate-side)" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
             <path fill="var(--map-plate)" stroke="var(--map-plate-line)" strokeWidth="2" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 -.5 .866 .5 ${t[0]} ${t[1]})`} color="var(--sun)"><Ico i={r.name === 'declared' ? Package : kubernetesLogo} size={30} y={-24} /><text x="40" y="0" fontSize={Math.min(90, 22 / c.z)} fontWeight="800" fill="var(--map-ink)">{r.name}</text></g>
+            <g transform={`matrix(.866 -.5 .866 .5 ${t[0]} ${t[1]})`} color="var(--sun)"><Ico i={r.name === 'declared' ? Package : kubernetesLogo} size={30} y={-24} /><text x="40" y="0" fontSize={Math.min(90, 22 / zq)} fontWeight="800" fill="var(--map-ink)">{r.name}</text></g>
           </g>;
         })}
         {zones.map((z) => {
@@ -291,7 +296,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
           return <g key={z.id}>
             <path fill="var(--map-zone-side)" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
             <path fill="var(--map-zone)" stroke="var(--map-zone-line)" strokeWidth="1.5" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="var(--map-ink)"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} />{!compact && <text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, c.z * 1.4))} fontWeight="700" fill="var(--map-ink)">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="var(--map-ink-soft)">{z.sub}</tspan></text>}</g>
+            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="var(--map-ink)"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} />{!compact && <text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, zq * 1.4))} fontWeight="700" fill="var(--map-ink)">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="var(--map-ink-soft)">{z.sub}</tspan></text>}</g>
           </g>;
         })}
         {paths && compact && zedges.map((e, i) => {
@@ -311,16 +316,16 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
             <path d={r.head} fill={col} />
           </g>;
         })}
-        {edges.length > 0 && (() => { const p = iso(NET.x, NET.y); return <g pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1]}px) scale(${compact ? Math.min(4, 0.45 / c.z) : 1})` }} aria-label="Internet">
+        {edges.length > 0 && (() => { const p = iso(NET.x, NET.y); return <g pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1]}px) scale(${compact ? Math.min(4, 0.45 / zq) : 1})` }} aria-label="Internet">
           <circle r="40" cy="-14" fill="var(--map-ink)" /><g color="var(--pet)"><Globe size={50} x={-25} y={-39} strokeWidth={1.6} /></g>
           <rect x="-41" y="32" width="82" height="25" rx="8" fill="var(--map-ink)" /><text y="49" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--ink)">Internet</text>
         </g>; })()}
         {compact && piles.map(({ z, items, k, hot: urgent, at: m }) => {
-          const tag = names && (k === 0 || hotZone === z.id), badge = names && !tag && k === 1, sc = Math.min(5, 0.7 / c.z);
+          const tag = names && (k === 0 || hotZone === z.id), badge = names && !tag && k === 1, sc = Math.min(5, 0.7 / zq);
           const p = iso(m.x, m.y), L = LV[k], s2 = Math.min(0.42, 0.18 + z.w * 0.06), h = 18 + Math.min(60, items.length * 3), off = !items.length;
           const label = z.name.length > 20 ? z.name.slice(0, 19) + '…' : z.name, w = label.length * 9.5 + 40 + String(items.length).length * 8 + 50 + (urgent > 0 ? 40 : 0);
           return <g key={z.id} className="node" role="button" tabIndex={off ? -1 : 0} aria-label={`${z.name} (${z.sub}), ${items.length} composants, ${urgent} urgents ou prioritaires. Zoomer.`}
-            style={{ transform: `translate(${p[0]}px,${p[1]}px)`, opacity: off ? 0.15 : 1 }} onClick={() => zoomTo(z)} onKeyDown={key(() => zoomTo(z))}
+            style={{ transform: `translate(${p[0]}px,${p[1]}px)`, opacity: off ? 0.15 : 1 }} onClick={() => act.current.zoomTo(z)} onKeyDown={key(() => act.current.zoomTo(z))}
             onPointerEnter={() => setHotZone(z.id)} onPointerLeave={() => setHotZone(null)}>
             {k === 0 && <ellipse className="ping" rx={s2 * 260} ry={s2 * 150} fill="none" stroke={L.top} strokeWidth="4" />}
             <Cube s={s2} h={h} c={L} /><Cube s={s2 * 0.8} h={10} z={h} c={L} />
@@ -337,7 +342,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
         {!compact && nodes.map(({ n, x, y }) => {
           const p = iso(x, y), on = sel === n.id, off = !shown.has(n.id);
           return <g key={n.id} className="node" role="button" tabIndex={off ? -1 : 0} aria-label={`${n.name}, ${LV[levelOf(n)].name}, ${total(n)} CVE`}
-            style={{ transform: `translate(${p[0]}px,${p[1]}px)`, opacity: off ? 0.12 : 1 }} onClick={() => !off && pick(n.id)} onKeyDown={key(() => pick(n.id))}
+            style={{ transform: `translate(${p[0]}px,${p[1]}px)`, opacity: off ? 0.12 : 1 }} onClick={() => !off && act.current.pick(n.id)} onKeyDown={key(() => act.current.pick(n.id))}
             onPointerEnter={() => setHot(n.id)} onPointerLeave={() => setHot(null)}><Block c={n} on={on} /></g>;
         })}
         {!compact && drawn.map((l, i) => {
@@ -368,6 +373,17 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
             </> : <><rect x="-15" y="-30" width="30" height="30" rx="8" fill={L.c} stroke="#fff" strokeWidth="2" /><g color={L.t}><L.i size={18} x={-9} y={-24} aria-hidden="true" /></g></>}
           </g>;
         })}
+  </>, [zones, regions, edges, drawn, all, shown, reach, zq, compact, showNames, names, paths, hot, hotZone, sel, selLink, linkFrom, maxAge]);
+
+  return <section className="stage" aria-label="Carte des composants par emplacement">
+    <svg ref={svg} role="group" aria-label="Carte"
+      onPointerDown={(e) => { if (!e.button) drag.current = { x: e.clientX, y: e.clientY, c: live.current ?? c, on: false }; }}
+      onPointerMove={(e) => { const s = drag.current; if (!s) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.on && Math.abs(dx) + Math.abs(dy) < 6) return; if (!s.on) { s.on = true; svg.current!.classList.add('moving'); svg.current!.setPointerCapture(e.pointerId); } move({ z: s.c.z, x: s.c.x + dx, y: s.c.y + dy }); }}
+      onPointerUp={() => { const s = drag.current; drag.current = null; svg.current!.classList.remove('moving'); if (s?.on) { const block = (ev: Event) => { ev.stopPropagation(); }; window.addEventListener('click', block, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', block, { capture: true }), 0); } }}>
+      <defs><pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="var(--map-dot)" /></pattern></defs>
+      <rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none" />
+      <g ref={layer}>
+        {scene}
       </g>
     </svg>
     <div className="tools" role="toolbar" aria-label="Outils de la carte">
@@ -386,8 +402,8 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
       <button aria-label="Fermer" onClick={() => setSelLink(null)}><X size={15} aria-hidden="true" /></button></div>}
     <div className="legend">{LV.map((l) => <span key={l.name}><i style={{ background: l.c }} />{l.name}</span>)}<span><Hourglass size={14} aria-hidden="true" />Fin de support</span>{compact && <span>Vue par emplacement : cliquez pour zoomer</span>}{(edges.length > 0 || drawn.length > 0) && <span><i className="ln y" />Chemin depuis Internet</span>}{drawn.length > 0 && <span><i className="ln" />Liaison tracée</span>}</div>
     <div className="dock">
-      <button aria-label="Réduire" onClick={() => zoomAt(0.8)}><Minus size={18} /></button><span className="pct">{Math.round(c.z * 100)} %</span>
-      <button aria-label="Agrandir" onClick={() => zoomAt(1.25)}><Plus size={18} /></button><button aria-label="Tout voir" title="Tout voir" onClick={() => setCam(null)}><Maximize size={18} /></button>
+      <button aria-label="Réduire" onClick={() => jump(zoomed(0.8))}><Minus size={18} /></button><span className="pct">{Math.round(c.z * 100)} %</span>
+      <button aria-label="Agrandir" onClick={() => jump(zoomed(1.25))}><Plus size={18} /></button><button aria-label="Tout voir" title="Tout voir" onClick={() => jump(null)}><Maximize size={18} /></button>
     </div>
   </section>;
 }

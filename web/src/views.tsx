@@ -74,6 +74,7 @@ function SourceIcon({ status }: { status: string | null }) {
   return <span className="tile" style={{ width: 34, height: 34, background: LV[k].bg, color: LV[k].ink }}><I size={18} aria-hidden="true" /></span>;
 }
 
+const ROWS = 100;
 type Sort = 'level' | 'name' | 'count' | 'place' | 'due';
 export function List({ list, open, sel }: { list: Component[]; open: (id: number) => void; sel: number | null }) {
   const [sort, setSort] = useState<Sort>('level');
@@ -81,12 +82,17 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
     sort === 'name' ? a.name.localeCompare(b.name, 'fr') : sort === 'count' ? total(b) - total(a) : sort === 'place' ? a.location.localeCompare(b.location, 'fr') || a.name.localeCompare(b.name, 'fr')
       : sort === 'due' ? (a.deadline ?? '9').localeCompare(b.deadline ?? '9')
         : levelOf(a) - levelOf(b) || b.kev - a.kev || (a.deadline ?? '9').localeCompare(b.deadline ?? '9') || total(b) - total(a)), [list, sort]);
+  // A page at a time: a whole fleet makes thousands of elements to go through.
+  const [max, setMax] = useState(ROWS), body = useRef<HTMLDivElement>(null), first = useRef(0);
+  useEffect(() => setMax(ROWS), [list, sort]);
+  // The button may go away: the focus moves to the first row it added.
+  useEffect(() => { if (first.current) { body.current?.querySelectorAll<HTMLElement>('.nm')[first.current]?.focus(); first.current = 0; } }, [max]);
   const down = sort === 'count', Arrow = down ? ArrowDown : ArrowUp;
   const th = (id: Sort, n: string) => <span role="columnheader" aria-sort={sort !== id ? 'none' : down ? 'descending' : 'ascending'}><button onClick={() => setSort(id)}>{n}{sort === id && <Arrow size={14} aria-hidden="true" />}</button></span>;
   return <section className="page full">
-    <div className="card flush"><div className="tb" role="table" aria-label="Composants" aria-rowcount={rows.length + 1}>
+    <div className="card flush"><div className="tb comps" ref={body} role="table" aria-label="Composants" aria-rowcount={rows.length + 1}>
       <div className="tr th" role="row">{th('name', 'Composant')}{th('place', 'Emplacement')}{th('level', 'Niveau')}{th('due', 'Échéance')}{th('count', 'CVE ouvertes')}<span role="columnheader">État</span><span role="columnheader">Source</span></div>
-      {rows.map((c) => <div key={c.id} role="row" className={'tr' + (sel === c.id ? ' on' : '')}>
+      {rows.slice(0, max).map((c, i) => <div key={c.id} role="row" aria-rowindex={i + 2} className={'tr' + (sel === c.id ? ' on' : '')}>
         <span role="cell"><button className="nm" onClick={() => open(c.id)}><Tile k={levelOf(c)} icon={Box} /><span><strong>{c.name}</strong><small>{c.kind}</small></span></button></span>
         <span role="cell" className="ex">{c.location}</span>
         <span role="cell"><Pill k={levelOf(c)} /></span>
@@ -95,7 +101,7 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
         <span role="cell" className="badges">{c.kev > 0 && <Kev n={c.kev} />}{c.exposure !== 'internal' && <Expo x={c.exposure} />}{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}{c.verified && !c.endOfSupport && !c.kev && c.exposure === 'internal' && <span className="muted">vérifié {ago(c.verifiedAt)}</span>}</span>
         <span role="cell" className="ex">{c.source}</span>
       </div>)}
-    </div>{!rows.length && <div className="none"><p>Aucun composant ne correspond aux filtres.</p></div>}</div>
+    </div>{rows.length > max && <button className="btn sec next" onClick={() => { first.current = max; setMax(max + ROWS); }}>Afficher plus ({rows.length - max})</button>}{!rows.length && <div className="none"><p>Aucun composant ne correspond aux filtres.</p></div>}</div>
   </section>;
 }
 
@@ -141,7 +147,7 @@ export function CveView({ rev, pick, setPick, open }: { rev: number; pick: strin
       <label className="srch"><input type="search" placeholder="Filtrer par identifiant ou titre" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filtrer les CVE" /></label>
       {err && <Err bar>{err}</Err>}
       <div className="scroll">{all.map((v) => { const lk = LEVEL[v.level]; return <button key={v.id} className="row" aria-current={v.id === cur?.id ? 'true' : undefined} onClick={() => setPick(v.id)}>{v.id === cur?.id && <motion.i layoutId="cve" className="pick" transition={spring} />}<span className="tile" style={{ width: 34, height: 34, background: LV[lk].c, color: LV[lk].t }}>{v.kev ? <Flame size={18} aria-hidden="true" /> : <Bug size={18} aria-hidden="true" />}</span><span><strong>{v.title || v.id}</strong><small>{v.id}, EPSS {pct(v.epss)}</small></span><em>{v.components}<Boxes size={15} aria-label="composants" /></em></button>; })}
-        {page.total > all.length && <button className="btn sec" disabled={busy} onClick={more}>Afficher plus ({(page.total - all.length).toLocaleString('fr-FR')})</button>}</div>
+        {page.total > all.length && <button className="btn sec" aria-disabled={busy} onClick={() => { if (!busy) more(); }}>Afficher plus ({(page.total - all.length).toLocaleString('fr-FR')})</button>}</div>
     </div>
     {cur ? <motion.div className="card dt" key={cur.id} initial={{ opacity: 0.4, y: 8 }} animate={{ opacity: 1, y: 0 }}>
       <div className="dh"><div><p className="ex">{cur.id}</p><h2>{cur.title || cur.id}</h2></div><Pill k={k} /></div>
