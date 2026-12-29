@@ -47,6 +47,7 @@ export interface Finding {
   component: string;
   location: string;
   target: string;
+  product?: string;
   vulnerability: string;
   title: string;
   link: string;

@@ -252,7 +252,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
     if (!pts.length) return [0, 0, 1, 1];
     return [Math.min(...pts.map((p) => p[0])) - 20, Math.min(...pts.map((p) => p[1])) - 80, Math.max(...pts.map((p) => p[0])) + 20, Math.max(...pts.map((p) => p[1])) + 30];
   }, [zones, regions, edges]);
-  const W = box[0] - (sel ? Math.min(420, box[0] * 0.4) : 0), H = box[1] - 70;
+  const W = box[0] - (sel ? Math.min(470, box[0] * 0.4) : 0), H = box[1] - 70;
   const fz = Math.max(0.05, Math.min(1.25, W / (x1 - x0), H / (y1 - y0)));
   const fit = { z: fz, x: W / 2 - fz * (x0 + x1) / 2, y: 40 + H / 2 - fz * (y0 + y1) / 2 }, c = cam ?? fit;
   // A gesture moves the layer itself; React draws again when it settles.

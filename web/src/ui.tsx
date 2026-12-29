@@ -46,19 +46,6 @@ export const SEVC: Record<Severity, string> = { CRITICAL: 'var(--urgent)', HIGH:
 // The same colors as text, dark enough to read on a light background.
 export const SEVI: Record<Severity, string> = { CRITICAL: 'var(--urgent-ink)', HIGH: 'var(--high-ink)', MEDIUM: 'var(--planned-ink)', LOW: 'var(--watch-ink)', UNKNOWN: 'var(--watch-ink)' };
 
-export const REASON: Record<string, string> = {
-  kev: 'Exploitée (catalogue KEV)',
-  epss: 'Exploitation probable (EPSS)',
-  exposed: 'Exposé à Internet',
-  exposure_unknown: 'Exposition inconnue',
-  reached: 'Atteint depuis Internet par une liaison',
-  critical: 'Critique pour l’activité',
-  fix: 'Correctif disponible',
-  no_fix: 'Aucun correctif',
-  accepted: 'Risque accepté',
-  end_of_support: 'Plus de support éditeur',
-};
-
 export const total = (c: Component) => c.critical + c.high + c.medium + c.low + c.unknown;
 
 export const pl = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;

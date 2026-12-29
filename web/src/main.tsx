@@ -193,8 +193,8 @@ function App() {
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>
     </div>
-    <AnimatePresence>{cur && <motion.aside ref={panel} tabIndex={-1} className="panel" key="p" aria-label={`Détail de ${cur.name}`} initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
-      <Panel key={cur.id} c={cur} close={shut} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={open} canWrite={canWrite} canAccept={canAccept} reload={load} tickets={tickets} reloadTickets={loadTickets} />
+    <AnimatePresence>{cur && <motion.aside ref={panel} tabIndex={-1} className="panel" key="p" aria-label={`Détail de ${cur.name}`} initial={{ x: 490 }} animate={{ x: 0 }} exit={{ x: 490 }} transition={spring}>
+      <Panel key={cur.id} c={cur} unknownExposed={rules?.unknownExposure !== 'internal'} close={shut} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={open} canWrite={canWrite} canAccept={canAccept} reload={load} tickets={tickets} reloadTickets={loadTickets} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;
 }
