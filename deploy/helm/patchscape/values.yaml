@@ -6,6 +6,18 @@ server:
   enabled: true
   # Secret with two keys: database-url and read-token.
   existingSecret: ""
+  # Triage rules: thresholds and deadlines. Empty: the built-in defaults,
+  # shown by GET /api/v1/triage. Example:
+  #   epssThreshold: 0.1
+  #   unknownExposure: exposed   # or internal
+  #   deadlines: { urgent: 72h, high: 336h, planned: 720h }
+  triageRules: {}
+  # Public feeds (CISA KEV, EPSS), downloaded at start then every day. The
+  # server needs to reach them, or a mirror.
+  feeds:
+    enabled: true
+    kevUrl: ""
+    epssUrl: ""
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 1Gi }

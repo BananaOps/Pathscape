@@ -26,6 +26,12 @@ type Component struct {
 	Medium     int        `json:"medium" db:"medium"`
 	Low        int        `json:"low" db:"low"`
 	Unknown    int        `json:"unknown" db:"unknown"`
+	// Filled from the triage rules, not stored.
+	Level    string         `json:"level" db:"-"`
+	Reasons  []string       `json:"reasons" db:"-"`
+	Deadline *time.Time     `json:"deadline" db:"-"`
+	KEV      int            `json:"kev" db:"-"`
+	Levels   map[string]int `json:"levels" db:"-"`
 }
 
 const componentsSQL = `
@@ -57,27 +63,38 @@ func (s *Store) Components(ctx context.Context) ([]Component, error) {
 
 // Finding is an open vulnerability of a component.
 type Finding struct {
-	ComponentID   int64     `json:"componentId" db:"component_id"`
-	Component     string    `json:"component" db:"component"`
-	Location      string    `json:"location" db:"location"`
-	Target        string    `json:"target" db:"target"`
-	Vulnerability string    `json:"vulnerability" db:"vulnerability"`
-	Title         string    `json:"title" db:"title"`
-	Link          string    `json:"link" db:"link"`
-	Package       string    `json:"package" db:"package"`
-	Installed     string    `json:"installed" db:"installed"`
-	Fixed         string    `json:"fixed" db:"fixed"`
-	Severity      string    `json:"severity" db:"severity"`
-	Score         *float64  `json:"score" db:"score"`
-	OpenedAt      time.Time `json:"openedAt" db:"opened_at"`
-	LastSeen      time.Time `json:"lastSeen" db:"last_seen"`
+	ComponentID   int64      `json:"componentId" db:"component_id"`
+	Component     string     `json:"component" db:"component"`
+	Location      string     `json:"location" db:"location"`
+	Target        string     `json:"target" db:"target"`
+	Vulnerability string     `json:"vulnerability" db:"vulnerability"`
+	Title         string     `json:"title" db:"title"`
+	Link          string     `json:"link" db:"link"`
+	Package       string     `json:"package" db:"package"`
+	Installed     string     `json:"installed" db:"installed"`
+	Fixed         string     `json:"fixed" db:"fixed"`
+	Severity      string     `json:"severity" db:"severity"`
+	Score         *float64   `json:"score" db:"score"`
+	OpenedAt      time.Time  `json:"openedAt" db:"opened_at"`
+	LastSeen      time.Time  `json:"lastSeen" db:"last_seen"`
+	KEV           bool       `json:"kev" db:"kev"`
+	KEVAdded      *time.Time `json:"kevAdded" db:"kev_added"`
+	EPSS          *float64   `json:"epss" db:"epss"`
+	Percentile    *float64   `json:"epssPercentile" db:"epss_percentile"`
+	EndOfSupport  bool       `json:"-" db:"end_of_support"`
+	// Filled from the triage rules, not stored.
+	Level    string     `json:"level" db:"-"`
+	Reasons  []string   `json:"reasons" db:"-"`
+	Deadline *time.Time `json:"deadline" db:"-"`
 }
 
 const findingsSQL = `
 	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, v.id AS vulnerability, v.title, v.link,
-		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen
+		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen,
+		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, t.end_of_support
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
 	JOIN vulnerabilities v ON v.id = f.vulnerability_id
+	LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
 	WHERE f.closed_at IS NULL AND `
 
 func (s *Store) findings(ctx context.Context, where string, arg any) ([]Finding, error) {
@@ -133,14 +150,22 @@ func (s *Store) Sources(ctx context.Context) ([]Source, error) {
 
 // Vulnerability is an open vulnerability of the inventory, with its reach.
 type Vulnerability struct {
-	ID         string    `json:"id" db:"id"`
-	Title      string    `json:"title" db:"title"`
-	Link       string    `json:"link" db:"link"`
-	Severity   string    `json:"severity" db:"severity"`
-	Score      *float64  `json:"score" db:"score"`
-	Components int       `json:"components" db:"components"`
-	Fixable    bool      `json:"fixable" db:"fixable"`
-	OpenedAt   time.Time `json:"openedAt" db:"opened_at"`
+	ID         string     `json:"id" db:"id"`
+	Title      string     `json:"title" db:"title"`
+	Link       string     `json:"link" db:"link"`
+	Severity   string     `json:"severity" db:"severity"`
+	Score      *float64   `json:"score" db:"score"`
+	Components int        `json:"components" db:"components"`
+	Fixable    bool       `json:"fixable" db:"fixable"`
+	OpenedAt   time.Time  `json:"openedAt" db:"opened_at"`
+	KEV        bool       `json:"kev" db:"kev"`
+	KEVAdded   *time.Time `json:"kevAdded" db:"kev_added"`
+	Ransomware bool       `json:"ransomware" db:"ransomware"`
+	EPSS       *float64   `json:"epss" db:"epss"`
+	Percentile *float64   `json:"epssPercentile" db:"epss_percentile"`
+	// Filled from the triage rules, not stored.
+	Level   string   `json:"level" db:"-"`
+	Reasons []string `json:"reasons" db:"-"`
 }
 
 // Vulnerabilities lists open vulnerabilities, the worst and widest first.
@@ -149,13 +174,41 @@ func (s *Store) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
 		SELECT v.id, v.title, v.link,
 			(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'])[min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity))] AS severity,
 			max(f.score) AS score, count(DISTINCT t.component_id)::int AS components,
-			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at
+			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at,
+			k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, coalesce(k.ransomware, false) AS ransomware,
+			e.score::float8 AS epss, e.percentile::float8 AS epss_percentile
 		FROM findings f JOIN targets t ON t.id = f.target_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
+		LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
 		WHERE f.closed_at IS NULL
-		GROUP BY v.id
+		GROUP BY v.id, k.cve_id, e.cve_id
 		ORDER BY min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity)), components DESC, max(f.score) DESC NULLS LAST, v.id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Vulnerability])
+}
+
+// Facts are the open flaws of the inventory, reduced to what triage reads.
+type Facts struct {
+	ComponentID int64      `db:"component_id"`
+	KEV         bool       `db:"kev"`
+	KEVAdded    *time.Time `db:"kev_added"`
+	EPSS        *float64   `db:"epss"`
+	Fixable     bool       `db:"fixable"`
+	OpenedAt    time.Time  `db:"opened_at"`
+}
+
+// OpenFacts returns one row for each open vulnerability of each component.
+func (s *Store) OpenFacts(ctx context.Context) ([]Facts, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT t.component_id, k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, max(e.score)::float8 AS epss,
+			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at
+		FROM findings f JOIN targets t ON t.id = f.target_id
+		LEFT JOIN kev k ON k.cve_id = f.vulnerability_id LEFT JOIN epss e ON e.cve_id = f.vulnerability_id
+		WHERE f.closed_at IS NULL AND t.gone_at IS NULL
+		GROUP BY t.component_id, f.vulnerability_id, k.cve_id, k.date_added`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[Facts])
 }

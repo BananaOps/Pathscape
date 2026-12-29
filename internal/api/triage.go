@@ -1,0 +1,113 @@
+package api
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"github.com/bananaops/patchscape/internal/store"
+	"github.com/bananaops/patchscape/internal/triage"
+)
+
+// contextOf returns what is known of a component. Exposure and criticality are
+// not recorded yet, so exposure is unknown and shown as such.
+func contextOf(endOfSupport bool) triage.Context {
+	return triage.Context{Exposure: triage.Unknown, EndOfSupport: endOfSupport}
+}
+
+func (a *server) components(ctx context.Context) ([]store.Component, error) {
+	list, err := a.store.Components(ctx)
+	if err != nil {
+		return nil, err
+	}
+	facts, err := a.store.OpenFacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type agg struct {
+		d        triage.Decision
+		deadline *time.Time
+		kev      int
+		levels   map[string]int
+	}
+	by := make(map[int64]*agg, len(list))
+	for i := range list {
+		c := &list[i]
+		by[c.ID] = &agg{d: a.rules.Component(contextOf(c.EndOfSupport)), levels: map[string]int{}}
+	}
+	for _, f := range facts {
+		g := by[f.ComponentID]
+		if g == nil {
+			continue
+		}
+		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixable}, contextOf(false))
+		g.d = triage.Worse(g.d, d)
+		g.levels[d.Level.String()]++
+		if f.KEV {
+			g.kev++
+		}
+		if dl := a.rules.Deadline(d.Level, triage.Since(f.OpenedAt, f.KEVAdded)); dl != nil && (g.deadline == nil || dl.Before(*g.deadline)) {
+			g.deadline = dl
+		}
+	}
+	for i := range list {
+		c, g := &list[i], by[list[i].ID]
+		c.Level, c.Reasons, c.Deadline, c.KEV, c.Levels = g.d.Level.String(), g.d.Reasons, g.deadline, g.kev, g.levels
+		if c.Reasons == nil {
+			c.Reasons = []string{}
+		}
+	}
+	rank := func(c *store.Component) int { l, _ := levelIndex(c.Level); return l }
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := &list[i], &list[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		if a.KEV != b.KEV {
+			return a.KEV > b.KEV
+		}
+		return a.Critical > b.Critical
+	})
+	return list, nil
+}
+
+func levelIndex(name string) (int, bool) {
+	for l := triage.Urgent; l <= triage.None; l++ {
+		if l.String() == name {
+			return int(l), true
+		}
+	}
+	return int(triage.None), false
+}
+
+func (a *server) decideFindings(list []store.Finding) []store.Finding {
+	for i := range list {
+		f := &list[i]
+		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixed != ""}, contextOf(f.EndOfSupport))
+		f.Level, f.Reasons, f.Deadline = d.Level.String(), d.Reasons, a.rules.Deadline(d.Level, triage.Since(f.OpenedAt, f.KEVAdded))
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, _ := levelIndex(list[i].Level)
+		b, _ := levelIndex(list[j].Level)
+		return a < b
+	})
+	return list
+}
+
+func (a *server) vulnerabilities(ctx context.Context) ([]store.Vulnerability, error) {
+	list, err := a.store.Vulnerabilities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		v := &list[i]
+		d := a.rules.Finding(triage.Facts{KEV: v.KEV, EPSS: v.EPSS, Fixable: v.Fixable}, contextOf(false))
+		v.Level, v.Reasons = d.Level.String(), d.Reasons
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, _ := levelIndex(list[i].Level)
+		b, _ := levelIndex(list[j].Level)
+		return a < b
+	})
+	return list, nil
+}

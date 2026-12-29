@@ -79,3 +79,15 @@ header{flex-wrap:wrap;padding:10px 14px;gap:8px}h1{font-size:16.5px}.kpi:last-ch
 .legend i{width:12px;height:12px;border-radius:3px}
 .page.two .dt{position:sticky;top:8px}
 .dh>.pill{flex:none}.cvl .scroll{overflow-x:hidden}.more{font-size:12.5px;color:var(--mut);align-self:center;padding:0 4px}
+.tag.red{background:#fde6e3;color:#9c1a11}.tag.dark{background:#10181c;color:#fff}
+.due{font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap}.due.late{color:#9c1a11}.top .due{color:inherit}
+.row em.dl{flex:0 0 150px;justify-content:flex-end;font-weight:400}
+.why{display:grid;gap:7px}.why li{display:flex;gap:9px;align-items:center;color:var(--mut)}.why .y{color:var(--ink);font-weight:600}.why .y svg{color:#0b6b73}
+.nt.act{text-align:left;background:#fde6e3;color:#7a140d;min-height:0}.nt.act:hover{background:#fbd5d0}
+.cves button{display:inline-flex;align-items:center;gap:3px}
+.sub{display:flex;align-items:center;gap:8px;margin-top:8px}.ver{font-size:12.5px;font-weight:500;word-break:break-all}
+.lk2{color:#0a5a61;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.ct select.side{width:auto;min-height:34px}
+.kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tr{grid-template-columns:minmax(220px,1.6fr) 1fr .9fr 1fr 1fr 1.2fr .7fr}
+.gz small{margin-top:6px}

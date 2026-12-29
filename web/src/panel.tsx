@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash } from 'lucide-react';
+import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame } from 'lucide-react';
 import { api, type Component, type Finding } from './api';
-import { LV, SEV, levelOf, Pill, Eol, Unverified, ago, pl, total } from './ui';
+import { LV, LEVEL, REASON, SEVC, levelOf, Pill, Eol, Unverified, Kev, Due, ago, pl, pct, total } from './ui';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 
 // A fix closes every flaw of one package in one target: the unit of work.
-interface Fix {
+export interface Fix {
   key: string;
   target: string;
   pkg: string;
   installed: string;
   fixed: string;
   k: number;
+  kev: number;
+  epss: number;
+  deadline: string | null;
   findings: Finding[];
 }
 
@@ -22,12 +25,18 @@ export function fixesOf(findings: Finding[]): Fix[] {
   for (const f of findings) {
     const key = `${f.target}\u0000${f.package}\u0000${f.installed}\u0000${f.fixed}`;
     let x = m.get(key);
-    if (!x) m.set(key, (x = { key, target: f.target, pkg: f.package, installed: f.installed, fixed: f.fixed, k: 3, findings: [] }));
+    if (!x) m.set(key, (x = { key, target: f.target, pkg: f.package, installed: f.installed, fixed: f.fixed, k: 3, kev: 0, epss: 0, deadline: null, findings: [] }));
     x.findings.push(f);
-    x.k = Math.min(x.k, SEV[f.severity]);
+    x.k = Math.min(x.k, LEVEL[f.level] ?? 3);
+    if (f.kev) x.kev++;
+    x.epss = Math.max(x.epss, f.epss ?? 0);
+    if (f.deadline && (!x.deadline || f.deadline < x.deadline)) x.deadline = f.deadline;
   }
-  return [...m.values()].sort((a, b) => Number(!a.fixed) - Number(!b.fixed) || a.k - b.k || b.findings.length - a.findings.length);
+  for (const x of m.values()) x.findings.sort((a, b) => Number(b.kev) - Number(a.kev) || (b.epss ?? 0) - (a.epss ?? 0));
+  return [...m.values()].sort((a, b) => a.k - b.k || Number(!a.fixed) - Number(!b.fixed) || b.kev - a.kev || b.epss - a.epss || b.findings.length - a.findings.length);
 }
+
+const ALL_REASONS = ['kev', 'epss', 'exposure_unknown', 'critical', 'end_of_support', 'fix'];
 
 export function Panel({ c, close, goCve }: { c: Component; close: () => void; goCve: (id: string) => void }) {
   const [tab, setTab] = useState<'sum' | 'fix'>('sum');
@@ -42,12 +51,15 @@ export function Panel({ c, close, goCve }: { c: Component; close: () => void; go
   }, [c.id]);
   const fixes = useMemo(() => (findings ? fixesOf(findings) : []), [findings]);
   const withFix = fixes.filter((f) => f.fixed);
+  const urgentFix = fixes.filter((f) => f.k <= 1 && f.fixed);
   const n = total(c);
+  const reasons = new Set(c.reasons);
+  if (findings?.some((f) => f.fixed)) reasons.add('fix');
 
   return <>
     <div className="top" style={{ background: L.c, color: L.t }}>
       <span className="tile" style={{ width: 52, height: 52, background: 'rgba(255,255,255,.94)', color: '#10181c' }}><Box size={28} aria-hidden="true" /></span>
-      <div><h2>{c.name}</h2><p><I size={16} aria-hidden="true" />{k < 4 ? `Gravité max. ${L.name.toLowerCase()}` : L.name}</p></div>
+      <div><h2>{c.name}</h2><p><I size={16} aria-hidden="true" />{L.name}{c.deadline && k < 4 ? ', ' : ''}{k < 4 && <Due iso={c.deadline} />}</p></div>
       <button className="icb" aria-label="Fermer le détail" onClick={close}><X size={20} /></button>
     </div>
     <div className="tabs" role="tablist">
@@ -56,7 +68,10 @@ export function Panel({ c, close, goCve }: { c: Component; close: () => void; go
     </div>
     <div className="body">
       {tab === 'sum' && <>
-        <div className="badges">{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}</div>
+        <div className="badges">{c.kev > 0 && <Kev n={c.kev} />}{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}</div>
+        {urgentFix.length > 0 && <button className="nt act" onClick={() => setTab('fix')}><Flame size={16} aria-hidden="true" /><span><b>{pl(urgentFix.length, 'correctif à passer en priorité', 'correctifs à passer en priorité')}</b> : {urgentFix.slice(0, 3).map((f) => `${f.pkg} ${f.fixed}`).join(', ')}{urgentFix.length > 3 ? '…' : ''}</span></button>}
+        <h3>Pourquoi ce niveau</h3>
+        <ul className="why">{ALL_REASONS.map((r) => { const on = reasons.has(r); return <li key={r} className={on ? 'y' : ''}>{on ? <Check size={16} aria-hidden="true" /> : <Minus size={16} aria-hidden="true" />}{REASON[r]}<span className="sr">{on ? ' : oui' : ' : non'}</span></li>; })}</ul>
         <dl>
           <dt><MapPin size={16} aria-hidden="true" />Emplacement</dt><dd>{c.location || '–'}</dd>
           <dt><Box size={16} aria-hidden="true" />Type</dt><dd>{c.kind}</dd>
@@ -74,15 +89,15 @@ export function Panel({ c, close, goCve }: { c: Component; close: () => void; go
         {!findings && !err && <p className="muted">Chargement…</p>}
         {findings && !fixes.length && <p className="muted">{c.verified ? 'Aucune faille ouverte.' : 'Aucun scan de la version en service : impossible de dire s’il y a des failles.'}</p>}
         {fixes.slice(0, more).map((f) => <div key={f.key} className="fix" style={{ borderLeftColor: LV[f.k].c }}>
-          <div className="fh"><Pill k={f.k} /><span className="muted">{f.target}</span></div>
+          <div className="fh"><Pill k={f.k} />{f.kev > 0 && <Kev n={f.kev} />}<span className="muted">{f.target}</span></div>
           <strong>{f.pkg}</strong>
           <p className="ex">{f.fixed ? <><Wrench size={15} aria-hidden="true" />{f.installed} → {f.fixed}</> : <><CircleSlash size={15} aria-hidden="true" />{f.installed}, aucun correctif</>}</p>
-          <p className="muted">{f.fixed ? `Ferme ${pl(f.findings.length, 'CVE', 'CVE')}` : pl(f.findings.length, 'CVE sans correctif', 'CVE sans correctif')}</p>
-          <div className="cves">{f.findings.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: LV[SEV[x.severity]].ink }} title={x.title}>{x.vulnerability}</button>)}{f.findings.length > 8 && <span className="more">+{f.findings.length - 8}</span>}</div>
+          <p className="muted">{f.fixed ? `Ferme ${pl(f.findings.length, 'CVE', 'CVE')}` : pl(f.findings.length, 'CVE sans correctif', 'CVE sans correctif')}{f.epss >= 0.01 ? ` · EPSS max. ${pct(f.epss)}` : ''}{f.deadline && f.k < 3 ? ' · ' : ''}{f.k < 3 && <Due iso={f.deadline} />}</p>
+          <div className="cves">{f.findings.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: SEVC[x.severity] === '#84949c' ? '#3d4b52' : SEVC[x.severity] }} title={x.title}>{x.kev && <Flame size={12} aria-label="exploitée" />}{x.vulnerability}</button>)}{f.findings.length > 8 && <span className="more">+{f.findings.length - 8}</span>}</div>
         </div>)}
         {fixes.length > more && <button className="btn sec" onClick={() => setMore(more + 40)}>Afficher plus ({fixes.length - more})</button>}
       </>}
     </div>
-    <div className="pf"><span className="muted">Le tri par risque réel (KEV, EPSS, exposition) arrive avec l’étape 3.</span></div>
+    <div className="pf"><span className="muted">L’exposition n’est pas encore connue : la règle de tri dit comment la compter.</span></div>
   </>;
 }

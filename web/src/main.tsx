@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box } from 'lucide-react';
-import { api, token, Unauthorized, type Component, type Source, type Vulnerability } from './api';
+import { api, token, Unauthorized, type Component, type Feed, type Rules, type Source, type Vulnerability } from './api';
 import { LV, levelOf, Tile } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
@@ -63,6 +63,8 @@ function App() {
   const [comps, setComps] = useState<Component[] | null>(null);
   const [vulns, setVulns] = useState<Vulnerability[] | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
+  const [feeds, setFeeds] = useState<Feed[]>([]);
+  const [rules, setRules] = useState<Rules | null>(null);
   const [err, setErr] = useState('');
   const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrc] = useState(''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
 
@@ -75,6 +77,8 @@ function App() {
       const [c, s] = await Promise.all([api.components(), api.sources()]);
       setComps(c); setSources(s);
       api.vulnerabilities().then(setVulns, () => setVulns([]));
+      api.feeds().then(setFeeds, () => setFeeds([]));
+      api.rules().then(setRules, () => setRules(null));
     } catch (x) {
       if (x instanceof Unauthorized) { token.clear(); setAuthed(false); } else setErr('Le serveur ne répond pas : ' + (x as Error).message);
     } finally { setBusy(false); }
@@ -114,10 +118,10 @@ function App() {
       <main key={view}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
         {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} />}
-        {comps && view === 'sum' && <Summary list={list} vulns={vulns} sources={sources} open={open} go={(id) => nav('cve', id)} />}
+        {comps && view === 'sum' && <Summary list={list} vulns={vulns} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
         {comps && view === 'cve' && <CveView vulns={vulns} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
-        {comps && view === 'src' && <Sources sources={sources} />}
+        {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside className="panel" key="p" aria-label="Détail" initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>

@@ -14,15 +14,18 @@ import (
 
 	"github.com/bananaops/patchscape/internal/api"
 	"github.com/bananaops/patchscape/internal/collector"
+	"github.com/bananaops/patchscape/internal/feeds"
 	"github.com/bananaops/patchscape/internal/store"
+	"github.com/bananaops/patchscape/internal/triage"
 	"github.com/bananaops/patchscape/web"
 )
 
 const usage = `Usage: patchscape <command>
 
-  serve           run the server
+  serve           run the server; it also refreshes the public feeds every day
   collect         read this Kubernetes cluster once and send the result
   source <name>   create a source, or replace its token
+  feeds           download the public feeds (KEV, EPSS) once
 
 Environment:
   PATCHSCAPE_DATABASE_URL   PostgreSQL address (serve, source)
@@ -31,6 +34,10 @@ Environment:
   PATCHSCAPE_SOURCE_TOKEN   token of the source (collect; optional for source)
   PATCHSCAPE_SERVER         address of the server (collect)
   PATCHSCAPE_KUBE_URL       Kubernetes proxy, outside a cluster only (collect)
+  PATCHSCAPE_TRIAGE_RULES   file of triage rules, built-in defaults if unset (serve)
+  PATCHSCAPE_FEEDS          "off" to never download the public feeds (serve)
+  PATCHSCAPE_KEV_URL        address of the KEV catalogue, to use a mirror (serve, feeds)
+  PATCHSCAPE_EPSS_URL       address of the EPSS file, to use a mirror (serve, feeds)
 `
 
 func main() {
@@ -49,6 +56,8 @@ func main() {
 		err = collect(ctx)
 	case cmd == "source" && len(os.Args) == 3:
 		err = source(ctx, os.Args[2])
+	case cmd == "feeds" && len(os.Args) == 2:
+		err = refreshFeeds(ctx, log)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -87,11 +96,18 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	rules, err := triage.Load(os.Getenv("PATCHSCAPE_TRIAGE_RULES"))
+	if err != nil {
+		return err
+	}
 	s, err := open(ctx)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
+	if os.Getenv("PATCHSCAPE_FEEDS") != "off" {
+		go feedLoop(ctx, s, log)
+	}
 	addr := os.Getenv("PATCHSCAPE_LISTEN")
 	if addr == "" {
 		addr = ":8080"
@@ -100,7 +116,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	apiHandler, mux := api.New(s, log, token), http.NewServeMux()
+	apiHandler, mux := api.New(s, log, token, rules), http.NewServeMux()
 	for _, p := range []string{"/api/", "/healthz", "/readyz"} {
 		mux.Handle(p, apiHandler)
 	}
@@ -152,4 +168,32 @@ func collect(ctx context.Context) error {
 		return err
 	}
 	return collector.Run(ctx, k, server, token)
+}
+
+func feedConfig() feeds.Config {
+	return feeds.Config{KEVURL: os.Getenv("PATCHSCAPE_KEV_URL"), EPSSURL: os.Getenv("PATCHSCAPE_EPSS_URL")}
+}
+
+// feedLoop refreshes the feeds at start, then every day. With several
+// replicas, only one downloads at a time.
+func feedLoop(ctx context.Context, s *store.Store, log *slog.Logger) {
+	for {
+		if _, err := s.WithFeedLock(ctx, func() error { return feeds.Refresh(ctx, s, feedConfig(), log) }); err != nil {
+			log.Error("feeds", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(24 * time.Hour):
+		}
+	}
+}
+
+func refreshFeeds(ctx context.Context, log *slog.Logger) error {
+	s, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return feeds.Refresh(ctx, s, feedConfig(), log)
 }

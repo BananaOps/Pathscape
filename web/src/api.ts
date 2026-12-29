@@ -17,7 +17,14 @@ export interface Component {
   medium: number;
   low: number;
   unknown: number;
+  level: Level;
+  reasons: string[];
+  deadline: string | null;
+  kev: number;
+  levels: Partial<Record<Level, number>>;
 }
+
+export type Level = 'urgent' | 'high' | 'planned' | 'watch' | 'none';
 
 export interface Finding {
   componentId: number;
@@ -34,6 +41,12 @@ export interface Finding {
   score: number | null;
   openedAt: string;
   lastSeen: string;
+  kev: boolean;
+  epss: number | null;
+  epssPercentile: number | null;
+  level: Level;
+  reasons: string[];
+  deadline: string | null;
 }
 
 export interface Vulnerability {
@@ -45,6 +58,28 @@ export interface Vulnerability {
   components: number;
   fixable: boolean;
   openedAt: string;
+  kev: boolean;
+  kevAdded: string | null;
+  ransomware: boolean;
+  epss: number | null;
+  epssPercentile: number | null;
+  level: Level;
+  reasons: string[];
+}
+
+export interface Feed {
+  name: string;
+  lastAttempt: string;
+  lastSuccess: string | null;
+  version: string;
+  entries: number;
+  error: string;
+}
+
+export interface Rules {
+  epssThreshold: number;
+  unknownExposure: 'exposed' | 'internal';
+  deadlines: { urgent: string; high: string; planned: string };
 }
 
 export interface Source {
@@ -83,4 +118,6 @@ export const api = {
   vulnerabilities: () => get<Vulnerability[]>('vulnerabilities'),
   affected: (id: string) => get<Finding[]>(`vulnerabilities/${encodeURIComponent(id)}/findings`),
   sources: () => get<Source[]>('sources'),
+  feeds: () => get<Feed[]>('feeds'),
+  rules: () => get<Rules>('triage'),
 };

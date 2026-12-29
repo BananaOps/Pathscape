@@ -26,11 +26,45 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: database-url } }
             - name: PATCHSCAPE_READ_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: read-token } }
+            {{- with .Values.server.feeds }}
+            {{- if not .enabled }}
+            - name: PATCHSCAPE_FEEDS
+              value: "off"
+            {{- end }}
+            {{- with .kevUrl }}
+            - name: PATCHSCAPE_KEV_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .epssUrl }}
+            - name: PATCHSCAPE_EPSS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.server.triageRules }}
+            - name: PATCHSCAPE_TRIAGE_RULES
+              value: /etc/patchscape/triage.json
+            {{- end }}
           ports: [{ name: http, containerPort: 8080 }]
           livenessProbe: { httpGet: { path: /healthz, port: http } }
           readinessProbe: { httpGet: { path: /readyz, port: http } }
           resources: {{- toYaml .Values.server.resources | nindent 12 }}
+          {{- if .Values.server.triageRules }}
+          volumeMounts: [{ name: rules, mountPath: /etc/patchscape, readOnly: true }]
+      volumes:
+        - name: rules
+          configMap: { name: {{ include "patchscape.name" . }}-triage }
+          {{- end }}
 ---
+{{- if .Values.server.triageRules }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "patchscape.name" . }}-triage
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+data:
+  triage.json: {{ toJson .Values.server.triageRules | quote }}
+---
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:

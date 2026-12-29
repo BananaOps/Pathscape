@@ -54,8 +54,8 @@ Copy this list into a new section below and answer every point.
 | Integration | Family | Mode | Can close | Step | State |
 | --- | --- | --- | --- | --- | --- |
 | [Trivy Operator](#trivy-operator) | Inventory | Pull, by a collector in each cluster | Yes | 1 | Written, not yet tried on a real cluster |
-| CISA KEV | Enrichment | Pull, daily | — | 3 | To study |
-| EPSS | Enrichment | Pull, daily | — | 3 | To study |
+| [CISA KEV](#cisa-kev) | Enrichment | Pull, daily, by the server | — | 3 | Written and tested on the real catalogue |
+| [EPSS](#epss) | Enrichment | Pull, daily, by the server | — | 3 | Written and tested on the real file |
 | Amazon Inspector | Inventory | Pull, read-only role | To confirm with its coverage API | 3 or 5 | To study first: it may cover EC2 Linux and Windows, EKS nodes and registries at once |
 | Trivy or CycloneDX report from CI | Inventory | Push | No, always `partial` | Later | To study |
 | Trivy CLI on a cluster (`trivy k8s`) | Inventory | Pull, from a machine or a CronJob outside the cluster | To study: it scans only the workloads it can list | Later | To study, for clusters where Trivy Operator cannot be installed |
@@ -78,6 +78,36 @@ task snapshot:replay NAME=<name>                           # the real collector 
 - Images are pulled with your own registry credentials. Log in to private registries first.
 - `tools/snapshot` builds the reports that Trivy Operator would write, then serves the copy as a Kubernetes API.
 - A snapshot describes the flaws of a real system. It stays in `.private/`, which git ignores, and is never committed, shared or used as test data in the repository.
+
+## CISA KEV
+
+1. **Facts.** The CVEs whose exploitation is known, with the date each one entered the catalogue, a due date and known use by ransomware.
+2. **Where it lives.** One public JSON file, `known_exploited_vulnerabilities.json` on cisa.gov, about 1,900 entries and 1.5 MB.
+3. **Pull or push.** Pull: the server downloads the whole file at start, then every day. Patchscape sends nothing about the inventory: no CVE list leaves.
+4. **Access.** None. Outbound HTTPS from the server, or a mirror set with `PATCHSCAPE_KEV_URL`.
+5. **Identity.** The CVE identifier, upper case.
+6. **Completeness.** The file states its count: a file whose count does not match its entries is refused. A file with fewer than half the entries of the last one is refused too, so a cut download never empties the table.
+7. **Can it close?** No. It changes the level of a finding, never its state.
+8. **Failure.** The last good catalogue stays, and the error shows on `GET /api/v1/feeds` and in the interface. Triage then uses data that may be a few days old, which the date shows.
+9. **Volume.** One download a day, replaced in one transaction.
+10. **Test.** `internal/feeds` parses neutral samples; `TestFeedsDriveTriage` serves a catalogue, then a cut one, and checks that levels follow and that the cut one changes nothing.
+
+A flaw that enters the catalogue after it was found gets its deadline from the day it entered, not from the day it was found: it is not late the day it becomes known.
+
+## EPSS
+
+1. **Facts.** For each CVE, the probability of exploitation in the next 30 days, and its percentile.
+2. **Where it lives.** One public gzip CSV a day, `epss_scores-current.csv.gz` from the EPSS project, about 435,000 rows and 2 MB compressed. Its first line gives the model version and the date.
+3. **Pull or push.** Pull, the whole file, at start then every day. The API by CVE exists but would send our CVE list out: not used.
+4. **Access.** None. A mirror with `PATCHSCAPE_EPSS_URL`.
+5. **Identity.** The CVE identifier.
+6. **Completeness.** Values outside 0 to 1, or missing columns, refuse the file. Same rule as KEV for a file that shrinks by half.
+7. **Can it close?** No.
+8. **Failure.** As for KEV: the last good file stays and the error shows.
+9. **Volume.** 435,000 rows copied in one transaction, about one second.
+10. **Test.** As for KEV, with a plain and a gzip file.
+
+EPSS changes every day: a finding can move between "Planned" and "High priority" without anything changing in the cluster. The threshold is in the triage rules.
 
 ## Trivy Operator
 

@@ -2,7 +2,7 @@
 
 Patchscape shows what you run, which vulnerabilities affect it and what to fix first. It does not scan anything itself: it brings together the results of the scanners you already have.
 
-> **Status:** early development. This version collects Kubernetes workloads and Trivy Operator findings, and serves them over an HTTP API and a read-only web interface.
+> **Status:** early development. This version collects Kubernetes workloads and Trivy Operator findings, and ranks them by real risk with the CISA KEV catalogue and EPSS, and serves them over an HTTP API and a read-only web interface.
 
 ## Principles
 
@@ -50,15 +50,19 @@ To add a cluster, install the chart there with `server.enabled=false` and `colle
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/v1/components` | Components, open vulnerabilities by severity and last verification |
+| `GET /api/v1/components` | Components, triage level, reasons and deadline, open vulnerabilities by severity and by level, last verification |
 | `GET /api/v1/components/{id}/findings` | Open findings of a component |
-| `GET /api/v1/vulnerabilities` | Open vulnerabilities, with their worst severity and the number of components they reach |
+| `GET /api/v1/vulnerabilities` | Open vulnerabilities, with triage level, KEV, EPSS, worst severity and the number of components they reach |
 | `GET /api/v1/vulnerabilities/{id}/findings` | Components affected by a CVE |
 | `GET /api/v1/sources` | Health and coverage of each source |
+| `GET /api/v1/feeds` | Health of the public feeds (KEV, EPSS) |
+| `GET /api/v1/triage` | Triage rules in force |
 | `POST /api/v1/reports` | Report of a connector, with the token of its source |
 
 ## Known limits
 
+- Exposure and criticality are not recorded yet: exposure counts as "exposed" unless the triage rules say otherwise.
+- The server downloads the KEV catalogue and the EPSS file from the Internet every day; set a mirror or turn it off in the chart (`server.feeds`).
 - One shared read token. Single sign-on (OpenID Connect) and roles come with the web interface: see [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.
 - Trivy Operator settings that hide findings, such as a severity filter, hide them here too.
@@ -73,6 +77,7 @@ With [Task](https://taskfile.dev) and Docker, everything runs locally. Run `task
 task test        # starts PostgreSQL in Docker, then runs every test on a separate test database
 task serve       # server and interface on http://127.0.0.1:8080, read token "local-read-token" (needs Node.js)
 task demo        # in another terminal: sends a sample report
+task feeds       # downloads KEV and EPSS once (the server also does it at start)
 task api -- components
 ```
 

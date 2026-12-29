@@ -17,6 +17,7 @@ import (
 
 	"github.com/bananaops/patchscape/internal/ingest"
 	"github.com/bananaops/patchscape/internal/store"
+	"github.com/bananaops/patchscape/internal/triage"
 )
 
 // maxReport bounds a report once decompressed.
@@ -26,12 +27,13 @@ type server struct {
 	store     *store.Store
 	log       *slog.Logger
 	readToken string
+	rules     triage.Rules
 }
 
 // New returns the handler. The inventory lists unpatched flaws, so reading it
 // always requires readToken: an empty token closes the read API.
-func New(s *store.Store, log *slog.Logger, readToken string) http.Handler {
-	a := &server{s, log, readToken}
+func New(s *store.Store, log *slog.Logger, readToken string, rules triage.Rules) http.Handler {
+	a := &server{s, log, readToken, rules}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -44,19 +46,23 @@ func New(s *store.Store, log *slog.Logger, readToken string) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/v1/reports", a.report)
-	mux.HandleFunc("GET /api/v1/components", a.read(func(r *http.Request) (any, error) { return s.Components(r.Context()) }))
+	mux.HandleFunc("GET /api/v1/components", a.read(func(r *http.Request) (any, error) { return a.components(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/components/{id}/findings", a.read(func(r *http.Request) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
 			return nil, store.ErrNotFound
 		}
-		return s.ComponentFindings(r.Context(), id)
+		list, err := s.ComponentFindings(r.Context(), id)
+		return a.decideFindings(list), err
 	}))
-	mux.HandleFunc("GET /api/v1/vulnerabilities", a.read(func(r *http.Request) (any, error) { return s.Vulnerabilities(r.Context()) }))
+	mux.HandleFunc("GET /api/v1/vulnerabilities", a.read(func(r *http.Request) (any, error) { return a.vulnerabilities(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/vulnerabilities/{id}/findings", a.read(func(r *http.Request) (any, error) {
-		return s.Affected(r.Context(), strings.ToUpper(r.PathValue("id")))
+		list, err := s.Affected(r.Context(), strings.ToUpper(r.PathValue("id")))
+		return a.decideFindings(list), err
 	}))
 	mux.HandleFunc("GET /api/v1/sources", a.read(func(r *http.Request) (any, error) { return s.Sources(r.Context()) }))
+	mux.HandleFunc("GET /api/v1/feeds", a.read(func(r *http.Request) (any, error) { return s.Feeds(r.Context()) }))
+	mux.HandleFunc("GET /api/v1/triage", a.read(func(r *http.Request) (any, error) { return a.rules, nil }))
 	return mux
 }
 

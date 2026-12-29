@@ -1,0 +1,10 @@
+{
+  "comment": "Triage rules. The first level that matches applies. Change them here, never in the code: this file is the trace for the audit.",
+  "epssThreshold": 0.10,
+  "unknownExposure": "exposed",
+  "deadlines": {
+    "urgent": "72h",
+    "high": "336h",
+    "planned": "720h"
+  }
+}

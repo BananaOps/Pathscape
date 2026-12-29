@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,8 +14,10 @@ import (
 	"time"
 
 	"github.com/bananaops/patchscape/internal/collector"
+	"github.com/bananaops/patchscape/internal/feeds"
 	"github.com/bananaops/patchscape/internal/ingest"
 	"github.com/bananaops/patchscape/internal/store"
+	"github.com/bananaops/patchscape/internal/triage"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -59,7 +62,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(s, slog.New(slog.NewTextHandler(io.Discard, nil)), "reader"))
+	srv := httptest.NewServer(New(s, slog.New(slog.NewTextHandler(io.Discard, nil)), "reader", triage.Default()))
 	t.Cleanup(srv.Close)
 	return &env{t, srv.URL, token, db, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }
@@ -224,5 +227,80 @@ func TestCollectorReportsItsFailure(t *testing.T) {
 	e.get("/api/v1/sources", "reader", &sources)
 	if len(sources) != 1 || sources[0].Status == nil || *sources[0].Status != "failed" || sources[0].LastSuccess != nil {
 		t.Fatalf("sources: %+v", sources)
+	}
+}
+
+// feedServer serves a KEV catalogue and an EPSS file that the test can change.
+func feedServer(t *testing.T, kev, epss *string) feeds.Config {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kev":
+			fmt.Fprint(w, *kev)
+		case "/epss":
+			if *epss == "" {
+				http.Error(w, "down", http.StatusBadGateway)
+				return
+			}
+			fmt.Fprint(w, *epss)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return feeds.Config{KEVURL: srv.URL + "/kev", EPSSURL: srv.URL + "/epss"}
+}
+
+func TestFeedsDriveTriage(t *testing.T) {
+	e := setup(t)
+	const exploited, likely, plain = "CVE-0000-0001", "CVE-0000-0002", "CVE-0000-0003"
+	web := target("1", true, exploited, likely, plain)
+	web.Findings[2].Fixed = "2" // plain has a fix
+	e.want("scan", success(targets{"web": web}), 3, 0, 0)
+
+	kev := `{"catalogVersion":"1","count":1,"vulnerabilities":[{"cveID":"CVE-0000-0001","dateAdded":"2026-01-01","dueDate":"2026-01-22","knownRansomwareCampaignUse":"Known"}]}`
+	epss := "#model_version:test,score_date:2026-01-01\ncve,epss,percentile\nCVE-0000-0002,0.42,0.99\nCVE-0000-0003,0.01,0.5\n"
+	cfg := feedServer(t, &kev, &epss)
+	s, err := store.Open(context.Background(), os.Getenv("PATCHSCAPE_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if err := feeds.Refresh(context.Background(), s, cfg, log); err != nil {
+		t.Fatal(err)
+	}
+
+	levels := func() map[string]string {
+		var vulns []store.Vulnerability
+		e.get("/api/v1/vulnerabilities", "reader", &vulns)
+		m := map[string]string{}
+		for _, v := range vulns {
+			m[v.ID] = v.Level
+		}
+		return m
+	}
+	// Exposure is unknown, and counts as exposed by default.
+	want := map[string]string{exploited: "urgent", likely: "high", plain: "planned"}
+	if got := levels(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("levels: %v, want %v", got, want)
+	}
+	var list []store.Component
+	e.get("/api/v1/components", "reader", &list)
+	if len(list) != 1 || list[0].Level != "urgent" || list[0].KEV != 1 || list[0].Deadline == nil {
+		t.Fatalf("component: %+v", list[0])
+	}
+
+	// A cut catalogue and a failed EPSS download keep the last data.
+	kev, epss = `{"catalogVersion":"2","count":5,"vulnerabilities":[]}`, ""
+	if err := feeds.Refresh(context.Background(), s, cfg, log); err == nil {
+		t.Fatal("want an error")
+	}
+	if got := levels(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("levels after failed feeds: %v", got)
+	}
+	var health []store.Feed
+	e.get("/api/v1/feeds", "reader", &health)
+	for _, f := range health {
+		if f.Error == "" || f.LastSuccess == nil || f.Entries == 0 {
+			t.Fatalf("feed health must show the error and keep the last success: %+v", f)
+		}
 	}
 }
