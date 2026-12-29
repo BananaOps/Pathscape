@@ -1,0 +1,84 @@
+{
+  "startedAt": "__NOW__",
+  "finishedAt": "__NOW__",
+  "status": "success",
+  "components": [
+    {
+      "key": "shop/Deployment/storefront",
+      "name": "storefront",
+      "kind": "Deployment",
+      "location": "shop",
+      "targets": [
+        {
+          "name": "web",
+          "version": "example.org/storefront/web:1.4.2",
+          "scanned": true,
+          "scannedAt": "__NOW__",
+          "os": "debian 12",
+          "findings": [
+            {
+              "vulnerability": "CVE-2023-44487",
+              "package": "golang.org/x/net",
+              "installed": "v0.15.0",
+              "fixed": "v0.17.0",
+              "severity": "HIGH",
+              "score": 7.5,
+              "title": "HTTP/2 rapid reset can cause excessive work",
+              "link": "https://avd.aquasec.com/nvd/cve-2023-44487"
+            },
+            {
+              "vulnerability": "CVE-2023-4863",
+              "package": "libwebp7",
+              "installed": "1.2.4-0.2",
+              "fixed": "1.2.4-0.2+deb12u1",
+              "severity": "HIGH",
+              "score": 8.8,
+              "title": "Heap buffer overflow in libwebp",
+              "link": "https://avd.aquasec.com/nvd/cve-2023-4863"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "shop/StatefulSet/orders-db",
+      "name": "orders-db",
+      "kind": "StatefulSet",
+      "location": "shop",
+      "targets": [
+        {
+          "name": "postgres",
+          "version": "postgres:15.3",
+          "scanned": true,
+          "scannedAt": "__NOW__",
+          "os": "debian 12",
+          "findings": [
+            {
+              "vulnerability": "CVE-2024-6387",
+              "package": "openssh-client",
+              "installed": "1:9.2p1-2",
+              "fixed": "1:9.2p1-2+deb12u3",
+              "severity": "HIGH",
+              "score": 8.1,
+              "title": "Race condition in the signal handler of sshd",
+              "link": "https://avd.aquasec.com/nvd/cve-2024-6387"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "tools/Deployment/wiki",
+      "name": "wiki",
+      "kind": "Deployment",
+      "location": "tools",
+      "targets": [
+        {
+          "name": "app",
+          "version": "example.org/wiki:2.0.0",
+          "scanned": false
+        }
+      ]
+    }
+  ]
+}

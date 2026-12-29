@@ -1,0 +1,62 @@
+{{- if .Values.collector.enabled }}
+{{- $name := printf "%s-collector" (include "patchscape.name" .) }}
+{{- $role := printf "%s-%s" .Release.Namespace $name }}
+{{- if not (or .Values.server.enabled .Values.collector.serverUrl) }}
+{{- fail "collector.serverUrl is required when the server is not installed" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $role }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+  - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets, replicasets], verbs: [list] }
+  - { apiGroups: [batch], resources: [cronjobs, jobs], verbs: [list] }
+  - { apiGroups: [aquasecurity.github.io], resources: [vulnerabilityreports], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $role }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $role }} }
+subjects: [{ kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.collector.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels: {{- include "patchscape.labels" . | nindent 12 }}
+            app.kubernetes.io/component: collector
+        spec:
+          {{- include "patchscape.pod" . | nindent 10 }}
+          serviceAccountName: {{ $name }}
+          restartPolicy: Never
+          containers:
+            - name: collector
+              {{- include "patchscape.container" . | nindent 14 }}
+              args: [collect]
+              env:
+                - name: PATCHSCAPE_SERVER
+                  value: {{ .Values.collector.serverUrl | default (printf "http://%s.%s.svc" (include "patchscape.name" .) .Release.Namespace) | quote }}
+                - name: PATCHSCAPE_SOURCE_TOKEN
+                  valueFrom: { secretKeyRef: { name: {{ required "collector.existingSecret is required" .Values.collector.existingSecret }}, key: token } }
+              resources: {{- toYaml .Values.collector.resources | nindent 16 }}
+{{- end }}

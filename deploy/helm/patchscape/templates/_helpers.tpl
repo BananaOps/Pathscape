@@ -1,0 +1,23 @@
+{{- define "patchscape.image" -}}
+{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- end }}
+{{- define "patchscape.name" -}}
+{{ .Release.Name | trunc 40 | trimSuffix "-" }}
+{{- end }}
+{{- define "patchscape.labels" -}}
+app.kubernetes.io/name: patchscape
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+{{- define "patchscape.container" -}}
+image: {{ include "patchscape.image" . }}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+{{- end }}
+{{- define "patchscape.pod" -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  seccompProfile: { type: RuntimeDefault }
+{{- end }}

@@ -1,0 +1,43 @@
+{{- if .Values.server.enabled }}
+{{- $secret := required "server.existingSecret is required" .Values.server.existingSecret }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "patchscape.name" . }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "patchscape.labels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels: {{- include "patchscape.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+    spec:
+      {{- include "patchscape.pod" . | nindent 6 }}
+      automountServiceAccountToken: false
+      containers:
+        - name: patchscape
+          {{- include "patchscape.container" . | nindent 10 }}
+          args: [serve]
+          env:
+            - name: PATCHSCAPE_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: database-url } }
+            - name: PATCHSCAPE_READ_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: read-token } }
+          ports: [{ name: http, containerPort: 8080 }]
+          livenessProbe: { httpGet: { path: /healthz, port: http } }
+          readinessProbe: { httpGet: { path: /readyz, port: http } }
+          resources: {{- toYaml .Values.server.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "patchscape.name" . }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "patchscape.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports: [{ name: http, port: 80, targetPort: http }]
+{{- end }}

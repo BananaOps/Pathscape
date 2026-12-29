@@ -1,0 +1,97 @@
+# Design
+
+## What it is for
+
+The product is a short list of fixes, each with an owner, a deadline and proof that it is done. The inventory of CVEs is the raw material, not the result.
+
+- The unit of work is the **fix**, not the CVE: one image upgrade can close forty CVEs.
+- Triage uses real risk (known exploitation, exposure, criticality), not the CVSS score alone.
+- Patchscape never scans and never deploys a fix.
+
+## Architecture
+
+One Go program and one PostgreSQL database. The database also serves as the task queue: no Redis, no Kafka. The same program runs as the server (`serve`) or as a collector (`collect`) inside each cluster.
+
+```
+collector or connector -> ingest.Report -> POST /api/v1/reports -> store.Ingest -> PostgreSQL -> read API -> web interface
+```
+
+- `internal/ingest`: the neutral report format. The core knows nothing about Trivy, Kubernetes or AWS.
+- `internal/collector`: the Kubernetes connector.
+- `internal/store`: migrations, ingestion and queries.
+- `internal/api`: HTTP API.
+
+Every integration, and the choice between pulling and receiving its data, is studied in [integrations.md](integrations.md) before it is written.
+
+### Why a collector and not the Trivy Operator webhook
+
+[The webhook](https://aquasecurity.github.io/trivy-operator/latest/tutorials/integrations/webhook) only sends the reports that are produced. It does not give the complete inventory, so a workload that was never scanned would stay invisible, and a lost message would go unnoticed. It could be added later to learn of new findings sooner, not to replace the collector.
+
+## Access
+
+Three kinds of callers, three ways in:
+
+| Caller | Credential | Reaches |
+| --- | --- | --- |
+| Collector or connector | Token of its source, stored hashed | `POST /api/v1/reports` only |
+| Person, in the web interface | OpenID Connect session | Read API, and the changes their role allows |
+| Person, through an MCP client, or a script | Access token from the same identity provider | Same rights as in the interface |
+
+Single sign-on uses OpenID Connect, so any provider works: Entra ID, Keycloak, Google, Okta, Dex.
+
+- The interface uses the authorization code flow with PKCE. The session lives in PostgreSQL, in an `HttpOnly`, `SameSite=Lax` cookie: no other store.
+- The API and the MCP server accept a bearer access token from the same provider, checked against its keys, issuer and audience.
+- Roles come from a group claim, mapped in configuration: `reader` (read), `ops` (context, tickets), `security` (accepts risks, sets triage rules), `admin` (sources). A user with no mapped group is refused.
+- Every change records the subject of the person who made it, in `finding_events` or its equivalent.
+- The shared read token stays for local trials. In production it is off unless configuration turns it on.
+- Planned dependencies: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2`.
+
+## MCP server
+
+An [MCP](https://modelcontextprotocol.io) server lets a person ask questions of the inventory, and add context to it, from an assistant such as Claude. It reads and writes through the same store functions as the API: no second set of rules.
+
+- **Read tools:** components and their open findings, components affected by a CVE, health of the sources, then the fix plan and the summary once step 3 exists.
+- **Context tools:** set the owner, the criticality or the exposure of a component, add a link between components, declare a product and its version. Each change is recorded with the person's identity and the mention "MCP".
+- **Not through MCP:** accepting a risk, changing triage rules, managing sources. These stay in the interface, decided by a person with the right role. MCP can prepare a draft.
+- **Transport:** first `patchscape mcp`, run on the user's machine over stdio, which calls the HTTP API with the user's token. It needs nothing new on the server. Then, once OpenID Connect is in place, the server answers MCP over HTTP at `/mcp`, as an OAuth protected resource of the same provider.
+- **Safety:** answers are paginated and bounded. Titles and descriptions come from scanners and public feeds: they are returned as data, and a model must not follow them.
+- Planned dependency: the official Go SDK, `github.com/modelcontextprotocol/go-sdk`.
+
+## Rules that must hold
+
+1. A finding closes only if a scan of the **running version** no longer sees it, or if a **complete** inventory no longer contains the target.
+2. A failed scan, a partial inventory or an unscanned version closes nothing.
+3. The key of a component never contains a version, a pod name or a revision hash.
+4. "Not verified" and "exposure unknown" are shown as such, never as "healthy" or "internal".
+5. Every change of state is written to `finding_events` with the scan that proves it.
+6. Sources are isolated: one source never changes the data of another.
+7. The inventory lists unpatched flaws, so every read requires authentication.
+
+## Triage
+
+The first rule that matches applies. Thresholds and deadlines are defaults, to be set in configuration.
+
+| Level | Condition | Deadline |
+| --- | --- | --- |
+| Urgent | Exploited (KEV), on a component exposed to the Internet or critical | 72 hours |
+| High priority | Otherwise exploited, or EPSS of 10% or more on an exposed or critical component | 14 days |
+| Planned | Any other flaw with a fix | Next monthly cycle |
+| Watch | No fix available | None |
+
+A component past its end of support is "High priority" if exposed or critical, else "Planned", even with no known CVE. An accepted risk always has a reason and an end date.
+
+## Roadmap
+
+| Step | Content | State |
+| --- | --- | --- |
+| 1. Base | Data model, Kubernetes collector, Trivy findings, API, packaging, local tasks | Written. Left: trial on a real cluster, first CI run. Node reports wait for the Inspector study |
+| 2. See | Single sign-on (OpenID Connect) and roles, read-only MCP server over stdio, web interface: isometric map with links, components, CVEs, exposure detected on Kubernetes | To do |
+| 3. Decide and act | KEV, EPSS, triage, fix plan, Jira tickets, exceptions, audit export, context through the interface and MCP, MCP over HTTP | To do |
+| 4. Declared products | Catalogue, version comparison, vendor advisories, end of support | To do |
+| 5. Servers | Linux and Windows servers, cloud accounts | To do |
+
+Links between components have a direction and a type (web, authentication, data, administration). Proposal: a component linked directly from the Internet is exposed, and detected links come from Ingress, Gateway and LoadBalancer resources.
+
+## Interface
+
+React and TypeScript, built into static files that the Go program embeds. Motion for the map and transitions, dnd-kit for drag and drop, NumberFlow for counters. Check licences before adding components: React Bits forbids redistribution (Commons Clause).

@@ -1,0 +1,154 @@
+# Local development with https://taskfile.dev. Run `task` to list the tasks.
+# Every value here is for a local trial only: the passwords and tokens are public.
+version: "3"
+
+vars:
+  DB_CONTAINER: patchscape-dev-db
+  DB_PORT: '{{.PATCHSCAPE_DEV_DB_PORT | default "5433"}}'
+  DB_ROOT: postgres://postgres:dev@localhost:{{.DB_PORT}}
+  DEV_DATABASE_URL: "{{.DB_ROOT}}/patchscape?sslmode=disable"
+  # The tests erase their database: it is never the development one.
+  TEST_DATABASE_URL: "{{.DB_ROOT}}/patchscape_test?sslmode=disable"
+  LISTEN: 127.0.0.1:8080
+  SERVER: http://{{.LISTEN}}
+  READ_TOKEN: local-read-token
+  DEMO_TOKEN: local-demo-token
+
+env:
+  PATCHSCAPE_DATABASE_URL: "{{.DEV_DATABASE_URL}}"
+  PATCHSCAPE_READ_TOKEN: "{{.READ_TOKEN}}"
+  PATCHSCAPE_LISTEN: "{{.LISTEN}}"
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Build the binary
+    cmds:
+      - go build -o patchscape ./cmd/patchscape
+    sources: ["**/*.go", "internal/store/migrations/*.sql", go.mod, go.sum]
+    generates: [patchscape]
+
+  fmt:
+    desc: Format the Go code
+    cmds:
+      - gofmt -w .
+
+  lint:
+    desc: Check formatting and run go vet
+    cmds:
+      - test -z "$(gofmt -l .)" || (gofmt -l . && echo "Run task fmt" && exit 1)
+      - go vet ./...
+
+  db:up:
+    desc: Start the local PostgreSQL, with the development and test databases
+    status:
+      - test "$(docker inspect -f '{{"{{"}}.State.Running{{"}}"}}' {{.DB_CONTAINER}} 2>/dev/null)" = true
+    cmds:
+      - docker start {{.DB_CONTAINER}} 2>/dev/null || docker run -d --name {{.DB_CONTAINER}} -p 127.0.0.1:{{.DB_PORT}}:5432 -e POSTGRES_PASSWORD=dev -v patchscape-dev-db:/var/lib/postgresql postgres:18
+      - until docker exec {{.DB_CONTAINER}} pg_isready -U postgres -q; do sleep 1; done
+      - for db in patchscape patchscape_test; do docker exec {{.DB_CONTAINER}} psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1 || docker exec {{.DB_CONTAINER}} createdb -U postgres $db; done
+
+  db:down:
+    desc: Stop the local PostgreSQL and keep its data
+    cmds:
+      - docker stop {{.DB_CONTAINER}}
+
+  db:reset:
+    desc: Delete the local PostgreSQL and all its data
+    prompt: This deletes every local Patchscape database. Continue?
+    cmds:
+      - docker rm -f {{.DB_CONTAINER}}
+      - docker volume rm patchscape-dev-db
+
+  db:psql:
+    desc: Open psql on the development database
+    deps: [db:up]
+    interactive: true
+    cmds:
+      - docker exec -it {{.DB_CONTAINER}} psql -U postgres patchscape
+
+  test:
+    desc: Run every test, database tests included, on the test database
+    deps: [db:up]
+    env:
+      PATCHSCAPE_TEST_DATABASE_URL: "{{.TEST_DATABASE_URL}}"
+    cmds:
+      - go test -race ./...
+
+  test:unit:
+    desc: Run the tests that need no database (proves little on its own)
+    cmds:
+      - go test -race ./...
+
+  vuln:
+    desc: Look for known vulnerabilities in the dependencies
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  helm:lint:
+    desc: Lint the Helm chart
+    cmds:
+      - helm lint deploy/helm/patchscape --set server.existingSecret=x --set collector.existingSecret=y
+
+  docker:build:
+    desc: Build the container image
+    cmds:
+      - docker build -t patchscape:dev .
+
+  ci:
+    desc: Run what the CI runs
+    cmds:
+      - task: lint
+      - task: test
+      - task: vuln
+      - task: helm:lint
+      - task: docker:build
+
+  serve:
+    desc: Run the server on {{.SERVER}}, read token "{{.READ_TOKEN}}"
+    deps: [db:up]
+    cmds:
+      - go run ./cmd/patchscape serve
+
+  source:
+    desc: "Create a source or replace its token, and print the token: task source -- <name>"
+    deps: [db:up]
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - go run ./cmd/patchscape source {{.CLI_ARGS}}
+
+  demo:
+    desc: Send a sample report as the "demo" source (needs `task serve` in another terminal)
+    deps: [db:up]
+    vars:
+      NOW:
+        sh: date -u +%Y-%m-%dT%H:%M:%SZ
+    cmds:
+      - PATCHSCAPE_SOURCE_TOKEN={{.DEMO_TOKEN}} go run ./cmd/patchscape source demo
+      - >-
+        sed 's/__NOW__/{{.NOW}}/g' testdata/demo-report.json |
+        curl -fsS -X POST -H "Authorization: Bearer {{.DEMO_TOKEN}}" -H "Content-Type: application/json"
+        --data-binary @- {{.SERVER}}/api/v1/reports
+      - echo
+
+  collect:
+    desc: "Collect the cluster of the current kubectl context once: task collect -- <source token>"
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - defer: kill $(cat .task/kubectl-proxy.pid) 2>/dev/null; rm -f .task/kubectl-proxy.pid
+      - mkdir -p .task && (kubectl proxy --port 8001 >/dev/null & echo $! > .task/kubectl-proxy.pid) && sleep 2
+      - PATCHSCAPE_KUBE_URL=http://127.0.0.1:8001 PATCHSCAPE_SERVER={{.SERVER}} PATCHSCAPE_SOURCE_TOKEN={{.CLI_ARGS}} go run ./cmd/patchscape collect
+
+  api:
+    desc: "Query the read API: task api -- components | sources | components/1/findings | vulnerabilities/CVE-…/findings"
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - 'curl -fsS -H "Authorization: Bearer {{.READ_TOKEN}}" {{.SERVER}}/api/v1/{{.CLI_ARGS}}'
+      - echo

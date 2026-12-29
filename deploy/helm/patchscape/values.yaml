@@ -1,0 +1,23 @@
+image:
+  repository: ghcr.io/bananaops/patchscape
+  tag: ""  # appVersion by default
+
+server:
+  enabled: true
+  # Secret with two keys: database-url and read-token.
+  existingSecret: ""
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 1Gi }
+
+# Reads this cluster. Install it in each cluster, with or without the server.
+collector:
+  enabled: true
+  schedule: "17 */6 * * *"
+  # Address of the server. Empty: the server of this release.
+  serverUrl: ""
+  # Secret with one key: token. Create the token with "patchscape source <name>".
+  existingSecret: ""
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 1Gi }

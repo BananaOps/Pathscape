@@ -1,0 +1,156 @@
+// Package api serves the HTTP API.
+package api
+
+import (
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bananaops/patchscape/internal/ingest"
+	"github.com/bananaops/patchscape/internal/store"
+)
+
+// maxReport bounds a report once decompressed.
+const maxReport = 256 << 20
+
+type server struct {
+	store     *store.Store
+	log       *slog.Logger
+	readToken string
+}
+
+// New returns the handler. The inventory lists unpatched flaws, so reading it
+// always requires readToken: an empty token closes the read API.
+func New(s *store.Store, log *slog.Logger, readToken string) http.Handler {
+	a := &server{s, log, readToken}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if s.Ping(ctx) != nil {
+			fail(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/v1/reports", a.report)
+	mux.HandleFunc("GET /api/v1/components", a.read(func(r *http.Request) (any, error) { return s.Components(r.Context()) }))
+	mux.HandleFunc("GET /api/v1/components/{id}/findings", a.read(func(r *http.Request) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			return nil, store.ErrNotFound
+		}
+		return s.ComponentFindings(r.Context(), id)
+	}))
+	mux.HandleFunc("GET /api/v1/vulnerabilities/{id}/findings", a.read(func(r *http.Request) (any, error) {
+		return s.Affected(r.Context(), strings.ToUpper(r.PathValue("id")))
+	}))
+	mux.HandleFunc("GET /api/v1/sources", a.read(func(r *http.Request) (any, error) { return s.Sources(r.Context()) }))
+	return mux
+}
+
+func bearer(r *http.Request) string {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
+}
+
+func (a *server) read(get func(*http.Request) (any, error)) http.HandlerFunc {
+	want := sha256.Sum256([]byte(a.readToken))
+	return func(w http.ResponseWriter, r *http.Request) {
+		got := sha256.Sum256([]byte(bearer(r)))
+		if a.readToken == "" || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			fail(w, http.StatusUnauthorized, "missing or invalid token")
+			return
+		}
+		v, err := get(r)
+		if errors.Is(err, store.ErrNotFound) {
+			fail(w, http.StatusNotFound, "not found")
+			return
+		}
+		if err != nil {
+			a.log.Error("read", "path", r.URL.Path, "error", err)
+			fail(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		reply(w, http.StatusOK, v)
+	}
+}
+
+func (a *server) report(w http.ResponseWriter, r *http.Request) {
+	token := bearer(r)
+	if token == "" {
+		fail(w, http.StatusUnauthorized, "missing or invalid token")
+		return
+	}
+	source, err := a.store.SourceByToken(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusUnauthorized, "missing or invalid token")
+		return
+	}
+	if err != nil {
+		a.log.Error("authenticate source", "error", err)
+		fail(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	body := io.Reader(r.Body)
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		z, err := gzip.NewReader(r.Body)
+		if err != nil {
+			fail(w, http.StatusBadRequest, "invalid gzip body")
+			return
+		}
+		body = z
+	}
+	limited := &io.LimitedReader{R: body, N: maxReport + 1}
+	var report ingest.Report
+	if err := json.NewDecoder(limited).Decode(&report); err != nil {
+		if limited.N <= 0 {
+			fail(w, http.StatusRequestEntityTooLarge, "report too large")
+			return
+		}
+		fail(w, http.StatusBadRequest, "invalid report: "+err.Error())
+		return
+	}
+	if err := report.Validate(); err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	res, err := a.store.Ingest(r.Context(), source, &report)
+	switch {
+	case errors.Is(err, store.ErrStale):
+		fail(w, http.StatusConflict, err.Error())
+	case errors.Is(err, store.ErrEmptyInventory):
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+	case err != nil:
+		a.log.Error("ingest", "source", source, "error", err)
+		fail(w, http.StatusInternalServerError, "internal error")
+	default:
+		a.log.Info("report", "source", source, "status", report.Status, "components", len(report.Components),
+			"opened", res.Opened, "reopened", res.Reopened, "closed", res.Closed)
+		reply(w, http.StatusOK, res)
+	}
+}
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	reply(w, code, map[string]string{"error": msg})
+}
