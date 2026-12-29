@@ -13,7 +13,8 @@ server:
   enabled: true
   # Secret with the keys database-url, oidc-client-secret (single sign-on),
   # nvd-api-key (optional, raises the NVD rate limit for declared products),
-  # digest-webhook and digest-smtp (optional, the weekly summary) and, for a
+  # digest-webhook and digest-smtp (optional, the weekly summary), jira-token
+  # (optional, tickets in Jira) and, for a
   # trial only, read-token: a shared token that opens the read API.
   # Optional with postgresql.enabled, which gives the database address.
   existingSecret: ""
@@ -83,6 +84,26 @@ server:
     timezone: UTC
     from: ""
     to: []
+  # Tickets in Jira, on when url is set. The secret then holds jira-token.
+  jira:
+    # Jira Cloud: https://<site>.atlassian.net with user and an API token, or
+    # https://api.atlassian.com/ex/jira/<cloud id> with a scoped token.
+    # Data Center: its address, no user, and a personal access token.
+    url: ""
+    # Address people open, when url is not that of the site.
+    site: ""
+    user: ""
+    # Key of the project tickets go to. Whoever reads it learns of open flaws.
+    project: ""
+    issueType: Task
+    labels: []
+    # Priority of each level: { urgent: Highest, high: High }. No entry: the
+    # default of the project.
+    priorities: {}
+    # Sent as is with each ticket, for the fields the project requires:
+    #   { parent: { key: OPS-1 }, customfield_10010: { value: Platform } }
+    fields: {}
+    language: fr  # or en
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 1Gi }

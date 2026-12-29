@@ -151,7 +151,7 @@ function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Compo
 
 // The browser's own dialog keeps the focus inside, closes on Escape and gives
 // the focus back.
-function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
+export function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => { const d = ref.current!; d.showModal(); d.querySelector<HTMLElement>('input,select,textarea')?.focus(); return () => d.close(); }, []);
   return <dialog ref={ref} className="modal" aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>

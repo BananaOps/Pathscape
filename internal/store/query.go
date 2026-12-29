@@ -78,10 +78,13 @@ func (s *Store) Components(ctx context.Context) ([]Component, error) {
 
 // Finding is an open vulnerability of a component.
 type Finding struct {
+	ID          int64  `json:"id" db:"id"`
 	ComponentID int64  `json:"componentId" db:"component_id"`
 	Component   string `json:"component" db:"component"`
 	Location    string `json:"location" db:"location"`
-	Target      string `json:"target" db:"target"`
+	// Source tells apart two components of the same name, one in each cluster.
+	Source string `json:"source" db:"source"`
+	Target string `json:"target" db:"target"`
 	// Product is set when the target is a product recognized or declared.
 	Product       string     `json:"product,omitempty" db:"product"`
 	Vulnerability string     `json:"vulnerability" db:"vulnerability"`
@@ -102,6 +105,9 @@ type Finding struct {
 	Exposure      string     `json:"exposure" db:"exposure"`
 	Reached       bool       `json:"reached" db:"reached"`
 	Critical      bool       `json:"businessCritical" db:"business_critical"`
+	Owner         string     `json:"owner" db:"owner"`
+	// TicketID is the last ticket made for this finding.
+	TicketID *int64 `json:"ticketId" db:"ticket_id"`
 	// Filled from the triage rules, not stored.
 	Level    string     `json:"level" db:"-"`
 	Reasons  []string   `json:"reasons" db:"-"`
@@ -109,10 +115,12 @@ type Finding struct {
 }
 
 const findingsSQL = `
-	SELECT c.id AS component_id, c.name AS component, c.location, t.name AS target, t.product, v.id AS vulnerability, v.title, v.link,
+	SELECT f.id, c.id AS component_id, c.name AS component, c.location, (SELECT s.name FROM sources s WHERE s.id = c.source_id) AS source, t.name AS target, t.product, v.id AS vulnerability, v.title, v.link,
 		f.package, f.installed, f.fixed, f.severity, f.score, f.opened_at, f.last_seen,
 		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, (t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached,
-		coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false) AS business_critical
+		coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false) AS business_critical,
+		coalesce((SELECT x.owner FROM component_context x WHERE x.component_id = c.id), '') AS owner,
+		(SELECT max(tf.ticket_id) FROM ticket_findings tf WHERE tf.finding_id = f.id) AS ticket_id
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
 	LEFT JOIN target_support ts ON ts.target_id = t.id
 	JOIN vulnerabilities v ON v.id = f.vulnerability_id

@@ -74,6 +74,40 @@ spec:
             - name: PATCHSCAPE_DIGEST_SMTP
               valueFrom: { secretKeyRef: { name: {{ $secret }}, key: digest-smtp, optional: true } }
             {{- end }}
+            {{- with .Values.server.jira }}
+            {{- if .url }}
+            - name: PATCHSCAPE_JIRA_URL
+              value: {{ .url | quote }}
+            - name: PATCHSCAPE_JIRA_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ required "server.existingSecret must hold jira-token to use server.jira" $.Values.server.existingSecret }}, key: jira-token } }
+            - name: PATCHSCAPE_JIRA_PROJECT
+              value: {{ required "server.jira.project is required" .project | quote }}
+            - name: PATCHSCAPE_JIRA_ISSUE_TYPE
+              value: {{ .issueType | default "Task" | quote }}
+            - name: PATCHSCAPE_JIRA_LANGUAGE
+              value: {{ .language | default "fr" | quote }}
+            {{- with .site }}
+            - name: PATCHSCAPE_JIRA_SITE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .user }}
+            - name: PATCHSCAPE_JIRA_USER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .labels }}
+            - name: PATCHSCAPE_JIRA_LABELS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .priorities }}
+            - name: PATCHSCAPE_JIRA_PRIORITIES
+              value: "{{ range $level, $name := .priorities }}{{ $level }}={{ $name }},{{ end }}"
+            {{- end }}
+            {{- with .fields }}
+            - name: PATCHSCAPE_JIRA_FIELDS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.server.digest }}
             - name: PATCHSCAPE_DIGEST_SCHEDULE
               value: {{ .schedule | default "Mon 08:00" | quote }}

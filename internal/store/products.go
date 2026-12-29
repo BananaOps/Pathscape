@@ -289,17 +289,7 @@ func (s *Store) IngestDeclared(ctx context.Context, r *ingest.Report) (Result, e
 
 // WithProductLock runs f unless another replica is refreshing the products.
 func (s *Store) WithProductLock(ctx context.Context, f func() error) (bool, error) {
-	conn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer conn.Release()
-	var ok bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(7265419)`).Scan(&ok); err != nil || !ok {
-		return false, err
-	}
-	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(7265419)`)
-	return true, f()
+	return s.withLock(ctx, productLock, f)
 }
 
 // SeeProducts records that running components hold these products.

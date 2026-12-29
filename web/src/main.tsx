@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck } from 'lucide-react';
-import { api, auth, links as linksApi, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
+import { api, auth, links as linksApi, tickets as ticketsApi, type Tickets, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
+import { NO_TICKETS } from './tickets';
 import { LV, levelOf, pl, Tile, Err, useSettled } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
@@ -90,6 +91,8 @@ function App() {
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [rules, setRules] = useState<Rules | null>(null);
   const [links, setLinks] = useState<Link[]>([]);
+  const [tickets, setTickets] = useState<Tickets>(NO_TICKETS);
+  const loadTickets = useCallback(() => { ticketsApi.list().then(setTickets, () => setTickets(NO_TICKETS)); }, []);
   const loadLinks = useCallback(() => { linksApi.list().then(setLinks, () => setLinks([])); }, []);
   const [err, setErr] = useState('');
   const [lv, setLv] = useState(-1), [place, setPlace] = useState(''), [src, setSrcState] = useState(() => localStorage.getItem('patchscape.source') ?? ''), [slim, setSlim] = useState(false), [busy, setBusy] = useState(false);
@@ -107,6 +110,7 @@ function App() {
       api.feeds().then(setFeeds, () => setFeeds([]));
       api.rules().then(setRules, () => setRules(null));
       linksApi.list().then(setLinks, () => setLinks([]));
+      loadTickets();
     } catch (x) {
       if (x instanceof Unauthorized) { token.clear(); setAuthed(false); } else setErr('Le serveur ne répond pas : ' + (x as Error).message);
     } finally { setBusy(false); }
@@ -142,6 +146,7 @@ function App() {
   if (me === null) return <div className="login"><p className="muted">Chargement…</p></div>;
   if (!me) return <Login done={setMe} />;
   const { view, sel } = route;
+  const canWrite = me.roles.some((r) => ['ops', 'security', 'admin'].includes(r));
   const open = (id: number) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id), goCve = (id: string) => nav('cve', id);
   const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
@@ -169,15 +174,15 @@ function App() {
       <main key={view} tabIndex={-1}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
         {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
-        {comps && view === 'sum' && <Summary list={list} rev={rev} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
+        {comps && view === 'sum' && <Summary list={list} tickets={tickets} rev={rev} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
-        {comps && view === 'cve' && <CveView rev={rev} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
+        {comps && view === 'cve' && <CveView rev={rev} tickets={tickets} canWrite={canWrite} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside ref={panel} tabIndex={-1} className="panel" key="p" aria-label={`Détail de ${cur.name}`} initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
-      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={!!me?.roles.some((r) => ['ops', 'security', 'admin'].includes(r))} reload={load} />
+      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={canWrite} reload={load} tickets={tickets} reloadTickets={loadTickets} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;
 }

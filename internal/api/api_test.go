@@ -17,6 +17,7 @@ import (
 	"github.com/bananaops/patchscape/internal/collector"
 	"github.com/bananaops/patchscape/internal/feeds"
 	"github.com/bananaops/patchscape/internal/ingest"
+	"github.com/bananaops/patchscape/internal/jira"
 	"github.com/bananaops/patchscape/internal/store"
 	"github.com/bananaops/patchscape/internal/triage"
 	"github.com/jackc/pgx/v5"
@@ -41,6 +42,12 @@ func setupWith(t *testing.T, cfg auth.Config) *env {
 
 // setupFull also gives the server a products service, made from its store.
 func setupFull(t *testing.T, cfg auth.Config, mk func(*store.Store) Products) *env {
+	t.Helper()
+	return setupTracker(t, cfg, mk, nil)
+}
+
+// setupTracker gives the server a Jira too.
+func setupTracker(t *testing.T, cfg auth.Config, mk func(*store.Store) Products, tracker *jira.Client) *env {
 	t.Helper()
 	url := os.Getenv("PATCHSCAPE_TEST_DATABASE_URL")
 	if url == "" {
@@ -87,7 +94,7 @@ func setupFull(t *testing.T, cfg auth.Config, mk func(*store.Store) Products) *e
 	if mk != nil {
 		prod = mk(s)
 	}
-	h = New(s, log, au, triage.Default(), prod)
+	h = New(s, log, au, triage.Default(), prod, tracker)
 	t.Cleanup(srv.Close)
 	return &env{t, srv.URL, token, db, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }

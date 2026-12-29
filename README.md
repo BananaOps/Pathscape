@@ -86,6 +86,8 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `GET /api/v1/cpe?q=` | Product names of the NVD dictionary, to declare a product |
 | `PUT /api/v1/components/{id}/context` | Critical for the business and owner of a component (ops, security, admin); `…/context/events` gives its history |
 | `POST /mcp` | MCP over HTTP, with an access token of the provider: see [Ask from Claude](#ask-from-claude-mcp) |
+| `GET /api/v1/tickets` | Tickets, their state in Jira and what the scans say of their findings |
+| `POST /api/v1/tickets`, `POST /api/v1/tickets/preview` | Create a ticket for some findings (`findings`: their `id`, `title`, `note`), or only see its text (ops, security, admin) |
 | `GET /api/v1/digest` | The weekly summary: components by level, past their deadline, new findings of the week, end of support, five components to fix first, and its text |
 | `GET /api/v1/inventory` | Products in service, recognized in images or declared: each version with the components that run it, its open CVEs and the version that fixes them |
 | `GET /api/v1/links`, `POST /api/v1/links`, `POST /api/v1/links/{id}/confirm`, `DELETE /api/v1/links/{id}` | Links drawn between components: who calls whom (writing: ops, security, admin). Internet reaches a component along them, which the triage counts as exposure by default |
@@ -106,6 +108,24 @@ End of support comes from [endoflife.date](https://endoflife.date), downloaded w
 ## Weekly summary
 
 Once a week the server sends the state of the inventory to a channel: components by level, those past their deadline, new urgent and high findings, end of support, and the five components to fix first with the version that fixes them. Put `digest-webhook` (a webhook that takes Slack messages: Slack, Mattermost, Rocket.Chat) or `digest-smtp` (`smtp://user:password@host:587`) in the server secret, and set `server.digest` (time, time zone, recipients). To send it now: `kubectl -n patchscape exec deploy/patchscape -- /patchscape digest`. The summary holds component names: send it to a private channel.
+
+## Tickets in Jira
+
+In the detail of a component, tick the fixes to do and create one ticket for them; from a CVE, create one for every component it touches. The text is shown before it is sent. Patchscape then reads the state of the ticket every five minutes, and says when it does not match the scans: closed while the flaw is still there, or fixed while the ticket is open. Closing a ticket never closes a finding.
+
+It works with Jira Cloud and Data Center. Give a service account that can browse one project and create issues in it, put its token as `jira-token` in the server secret, and set the rest in the chart:
+
+```yaml
+server:
+  jira:
+    url: https://example.atlassian.net
+    user: patchscape@example.org   # Cloud only
+    project: OPS
+    priorities: { urgent: Highest, high: High }
+    fields: { parent: { key: OPS-1 } }   # whatever the project requires
+```
+
+The tickets name components and open flaws: use a project with restricted access. To try without Jira: `task jira` in one terminal, `task serve:sso JIRA=on` in another. The study and its limits: [docs/integrations.md](docs/integrations.md#jira).
 
 ## Ask from Claude (MCP)
 
@@ -130,9 +150,9 @@ Without network access to the server, `patchscape mcp` serves the same tools ove
 
 - Exposure is detected on Kubernetes only. Criticality is set by people, in the detail of a component or through MCP. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
 - The server downloads the KEV catalogue, the EPSS file and the endoflife.date product list from the Internet every day; set mirrors or turn it off in the chart (`server.feeds`).
-- MCP cannot accept a risk nor remove a link: those stay in the interface.
+- MCP cannot accept a risk, create a ticket nor remove a link: those stay in the interface.
 - NVD adds product data to new CVEs with a delay of days or weeks: a recent CVE of a declared product can be missing.
-- Roles are read; ops, security and admin can declare products, the other changes come next: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
+- Accepting a risk is not written yet; ops, security and admin have the same rights until then. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.
 - Trivy Operator settings that hide findings, such as a severity filter, hide them here too.
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/bananaops/patchscape/internal/auth"
 	"github.com/bananaops/patchscape/internal/ingest"
+	"github.com/bananaops/patchscape/internal/jira"
 	"github.com/bananaops/patchscape/internal/store"
 	"github.com/bananaops/patchscape/internal/triage"
 )
@@ -28,13 +29,15 @@ type server struct {
 	auth     *auth.Auth
 	rules    triage.Rules
 	products Products
+	jira     *jira.Client
 }
 
 // New returns the handler. The inventory lists unpatched flaws, so every read
 // needs an identity with a role.
 // products may be nil: declarations then work, without refresh nor search.
-func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, products Products) http.Handler {
-	a := &server{s, log, au, rules, products}
+// So may tracker: no ticket is then made.
+func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, products Products, tracker *jira.Client) http.Handler {
+	a := &server{s, log, au, rules, products, tracker}
 	mux := http.NewServeMux()
 	au.Routes(mux)
 	mux.HandleFunc("GET /api/v1/me", a.read(func(r *http.Request) (any, error) { return r.Context().Value(identityKey{}), nil }))
@@ -84,6 +87,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	a.productRoutes(mux)
 	a.linkRoutes(mux)
 	a.contextRoutes(mux)
+	a.ticketRoutes(mux)
 	a.digestRoutes(mux, au.PublicURL())
 	a.mcpRoutes(mux, mux)
 	// Browsers send the session cookie with every request: refuse changes

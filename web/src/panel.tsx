@@ -1,7 +1,8 @@
 import { KINDS } from './map';
+import { NO_TICKETS, TicketDialog, TicketTag, ticketsOf } from './tickets';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History } from 'lucide-react';
-import { api, context, type Component, type ContextEvent, type Finding, type Link } from './api';
+import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History, Ticket as TicketIcon } from 'lucide-react';
+import { api, context, type Component, type ContextEvent, type Finding, type Link, type Tickets } from './api';
 import { LV, LEVEL, REASON, SEVI, EXPO, Err, Tabs, tabPanel, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
 
 // A fix closes every flaw of one package in one target: the unit of work.
@@ -36,20 +37,28 @@ export function fixesOf(findings: Finding[]): Fix[] {
 
 const ALL_REASONS = ['kev', 'epss', 'exposed', 'reached', 'exposure_unknown', 'critical', 'end_of_support', 'fix'];
 
-export function Panel({ c, close, goCve, links = [], names = new Map(), open, canWrite = false, reload }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void; canWrite?: boolean; reload?: () => void }) {
+export function Panel({ c, close, goCve, links = [], names = new Map(), open, canWrite = false, reload, tickets = NO_TICKETS, reloadTickets }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void; canWrite?: boolean; reload?: () => void; tickets?: Tickets; reloadTickets?: () => void }) {
   const mine = links.filter((l) => l.from === c.id || l.to === c.id);
   const [tab, setTab] = useState<'sum' | 'fix'>('sum');
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [err, setErr] = useState('');
   const [more, setMore] = useState(40);
+  const [picked, setPicked] = useState<Set<string>>(new Set()), [asking, setAsking] = useState(false), [again, setAgain] = useState(0);
   const k = levelOf(c), L = LV[k], I = L.i;
 
   useEffect(() => {
-    setFindings(null); setErr(''); setMore(40);
-    api.findings(c.id).then(setFindings, (e: Error) => setErr(e.message));
+    setFindings(null); setErr(''); setMore(40); setPicked(new Set());
   }, [c.id]);
+  useEffect(() => {
+    let live = true;
+    api.findings(c.id).then((l) => { if (live) setFindings(l); }, (e: Error) => { if (live) setErr(e.message); });
+    return () => { live = false; };
+  }, [c.id, again]);
   const fixes = useMemo(() => (findings ? fixesOf(findings) : []), [findings]);
   const withFix = fixes.filter((f) => f.fixed);
+  const canTicket = canWrite && tickets.enabled;
+  const ids = useMemo(() => fixes.filter((f) => picked.has(f.key)).flatMap((f) => ticketsOf(f.findings, tickets).free), [fixes, picked, tickets]);
+  const pick = (key: string) => setPicked((o) => { const n = new Set(o); if (!n.delete(key)) n.add(key); return n; });
   const urgentFix = fixes.filter((f) => f.k <= 1 && f.fixed);
   const n = total(c);
   const reasons = new Set(c.reasons);
@@ -104,17 +113,21 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
         {err && <Err>{err}</Err>}
         {!findings && !err && <p className="muted">Chargement…</p>}
         {findings && !fixes.length && <p className="muted">{c.verified ? 'Aucune faille ouverte.' : 'Aucun scan de la version en service : impossible de dire s’il y a des failles.'}</p>}
-        {fixes.slice(0, more).map((f) => <div key={f.key} className="fix">
+        {fixes.slice(0, more).map((f) => { const tk = ticketsOf(f.findings, tickets); return <div key={f.key} className="fix">
           <div className="fh"><Pill k={f.k} />{f.kev > 0 && <Kev n={f.kev} />}<span className="muted">{f.target}</span></div>
           <strong>{f.pkg}</strong>
           <p className="ex">{f.fixed ? <><Wrench size={15} aria-hidden="true" />{f.installed} → {f.fixed}</> : <><CircleSlash size={15} aria-hidden="true" />{f.installed}, aucun correctif</>}</p>
           <p className="muted">{f.fixed ? `Ferme ${pl(f.findings.length, 'CVE', 'CVE')}` : pl(f.findings.length, 'CVE sans correctif', 'CVE sans correctif')}{f.epss >= 0.01 ? ` · EPSS max. ${pct(f.epss)}` : ''}{f.deadline && f.k < 3 ? ' · ' : ''}{f.k < 3 && <Due iso={f.deadline} />}</p>
           <div className="cves">{f.findings.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: SEVI[x.severity] }} title={x.title}>{x.kev && <Flame size={12} aria-label="exploitée" />}{x.vulnerability}</button>)}{f.findings.length > 8 && <span className="more">+{f.findings.length - 8}</span>}</div>
-        </div>)}
+          {tk.tickets.length > 0 && <div className="badges">{tk.tickets.map((t) => <TicketTag key={t.id} t={t} />)}</div>}
+          {canTicket && tk.free.length > 0 && <label className="sw"><input type="checkbox" checked={picked.has(f.key)} onChange={() => pick(f.key)} /><span>Mettre dans un ticket{tk.free.length < f.findings.length ? ` (${pl(tk.free.length, 'CVE', 'CVE')} sans ticket)` : ''}<span className="sr"> : {f.pkg}, {f.target}</span></span></label>}
+        </div>; })}
         {fixes.length > more && <button className="btn sec" onClick={() => setMore(more + 40)}>Afficher plus ({fixes.length - more})</button>}
       </>}
     </div>
-    <div className="pf"><span className="muted">{c.exposure === 'unknown' ? 'Exposition inconnue : la règle de tri dit comment la compter.' : 'Exposition détectée par la source, à chaque collecte.'}</span></div>
+    {tab === 'fix' && ids.length > 0 ? <div className="pf"><button className="btn" onClick={() => setAsking(true)}><TicketIcon size={17} aria-hidden="true" />Créer un ticket ({pl(picked.size, 'correctif', 'correctifs')})</button></div>
+    : <div className="pf"><span className="muted">{c.exposure === 'unknown' ? 'Exposition inconnue : la règle de tri dit comment la compter.' : 'Exposition détectée par la source, à chaque collecte.'}</span></div>}
+    {asking && <TicketDialog ids={ids} project={tickets.project} close={() => { setAsking(false); }} created={() => { setAgain(again + 1); reloadTickets?.(); }} />}
   </>;
 }
 

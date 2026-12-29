@@ -35,6 +35,9 @@ export type Level = 'urgent' | 'high' | 'planned' | 'watch' | 'none';
 export type Exposure = 'exposed' | 'internal' | 'unknown';
 
 export interface Finding {
+  id: number;
+  ticketId: number | null;
+  source: string;
   componentId: number;
   component: string;
   location: string;
@@ -206,6 +209,16 @@ export const links = {
   create: (l: { from: number; to: number; kind: LinkKind; note?: string }) => send<Link>('POST', 'links', l),
   confirm: (id: number) => send<Link>('POST', `links/${id}/confirm`),
   remove: (id: number) => send<unknown>('DELETE', `links/${id}`),
+};
+
+export type TicketState = 'still_open' | 'missing' | 'to_close' | 'pending' | 'to_verify' | 'open' | 'done';
+export interface Ticket { id: number; key: string; url: string; title: string; status: string; assignee: string; doneAt: string | null; checkedAt: string | null; error: string; createdAt: string; createdBy: string; findings: number; open: number; components: string[]; state: TicketState }
+export interface Tickets { enabled: boolean; project: string; tickets: Ticket[] }
+export interface TicketDraft { title: string; description: string; level: Level; deadline: string | null; components: number; vulnerabilities: number }
+export const tickets = {
+  list: () => get<Tickets>('tickets'),
+  preview: (findings: number[]) => send<TicketDraft>('POST', 'tickets/preview', { findings }),
+  create: (findings: number[], title: string, note: string) => send<Ticket>('POST', 'tickets', { findings, title, note }),
 };
 
 export const products = {

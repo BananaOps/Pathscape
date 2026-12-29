@@ -21,6 +21,7 @@ import (
 	"github.com/bananaops/patchscape/internal/collector"
 	"github.com/bananaops/patchscape/internal/digest"
 	"github.com/bananaops/patchscape/internal/feeds"
+	"github.com/bananaops/patchscape/internal/jira"
 	"github.com/bananaops/patchscape/internal/mcp"
 	"github.com/bananaops/patchscape/internal/nvd"
 	"github.com/bananaops/patchscape/internal/products"
@@ -77,6 +78,17 @@ Environment:
                             sender, and recipients separated by commas (serve, digest)
   PATCHSCAPE_DIGEST_SCHEDULE day and time of the summary, "Mon 08:00" by default (serve)
   PATCHSCAPE_DIGEST_TZ      time zone of the schedule, such as Europe/Paris; UTC by default (serve)
+  PATCHSCAPE_JIRA_URL       address of Jira, to make tickets; https://api.atlassian.com/ex/jira/<cloud id>
+                            for a scoped token of Jira Cloud (serve)
+  PATCHSCAPE_JIRA_SITE      address people open, when it is not the one above (serve)
+  PATCHSCAPE_JIRA_USER      email of the account, for Jira Cloud; empty for Data Center (serve)
+  PATCHSCAPE_JIRA_TOKEN     API token (Cloud) or personal access token (Data Center) (serve)
+  PATCHSCAPE_JIRA_PROJECT   key of the project tickets go to, such as OPS (serve)
+  PATCHSCAPE_JIRA_ISSUE_TYPE, PATCHSCAPE_JIRA_LABELS
+                            type of the tickets, Task by default, and labels separated by commas (serve)
+  PATCHSCAPE_JIRA_PRIORITIES priority of each level, as "urgent=Highest,high=High" (serve)
+  PATCHSCAPE_JIRA_FIELDS    JSON sent with each ticket, for the fields the project requires (serve)
+  PATCHSCAPE_JIRA_LANGUAGE  language of the tickets, fr by default, or en (serve)
   PATCHSCAPE_MCP_SCOPES     scopes an MCP client asks the provider for, separated by spaces (serve)
   PATCHSCAPE_TOKEN          token for the read API: an access token of the provider, or the read token (mcp)
   PATCHSCAPE_TOKEN_COMMAND  command that prints a fresh token, run again when the server refuses it (mcp)
@@ -176,6 +188,10 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	tracker, err := jira.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	s, err := open(ctx)
 	if err != nil {
 		return err
@@ -196,6 +212,9 @@ func serve(ctx context.Context, log *slog.Logger) error {
 			}
 		}
 		go prod.Run(ctx)
+	}
+	if tracker != nil {
+		go ticketLoop(ctx, s, tracker, log)
 	}
 	dc := digestConfig()
 	if dc.Enabled() {
@@ -218,7 +237,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		p = prod
 	}
 	api.Version = version
-	apiHandler, mux := api.New(s, log, au, rules, p), http.NewServeMux()
+	apiHandler, mux := api.New(s, log, au, rules, p, tracker), http.NewServeMux()
 	for _, p := range []string{"/api/", "/auth/", "/healthz", "/readyz", "/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/"} {
 		mux.Handle(p, apiHandler)
 	}
@@ -291,6 +310,21 @@ func feedLoop(ctx context.Context, s *store.Store, log *slog.Logger) {
 		case <-ctx.Done():
 			return
 		case <-time.After(24 * time.Hour):
+		}
+	}
+}
+
+// ticketLoop reads the tickets back every five minutes. With several
+// replicas, only one reads at a time.
+func ticketLoop(ctx context.Context, s *store.Store, j *jira.Client, log *slog.Logger) {
+	for {
+		if _, err := s.WithTicketLock(ctx, func() error { return jira.Sync(ctx, s, j, log) }); err != nil && ctx.Err() == nil {
+			log.Error("tickets", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Minute):
 		}
 	}
 }

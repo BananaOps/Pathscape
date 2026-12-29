@@ -142,8 +142,16 @@ tasks:
       PATCHSCAPE_PUBLIC_URL: "{{.SERVER}}"
       PATCHSCAPE_OIDC_ROLES: security=patchscape-security,reader=patchscape-readers
       PATCHSCAPE_READ_TOKEN: ""
+      PATCHSCAPE_JIRA_URL: '{{if eq .JIRA "on"}}http://127.0.0.1:8099{{end}}'
+      PATCHSCAPE_JIRA_TOKEN: local-jira-token
+      PATCHSCAPE_JIRA_PROJECT: OPS
     cmds:
       - go run ./cmd/patchscape serve
+
+  jira:
+    desc: Run a fake Jira on 127.0.0.1:8099, to try tickets; start the server with JIRA=on
+    cmds:
+      - go run ./tools/fakejira
 
   feeds:
     desc: Download the public feeds (KEV, EPSS) into the development database

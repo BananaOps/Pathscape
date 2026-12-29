@@ -65,7 +65,7 @@ Copy this list into a new section below and answer every point.
 | OSV | Enrichment | Pull, by name and version | — | 4 | To study: mapping a declared name to its identifier |
 | [endoflife.date](#endoflifedate) | Enrichment | Pull, daily, by the server, the whole file | — | 4 | Written and tested on the real file |
 | [Weekly summary](#weekly-summary) | Action | Push, by the server: Slack-compatible webhook, email | — | 3 | Written |
-| Jira | Action | Patchscape creates the ticket | — | 3 | To study: without reading the ticket state back, a closed ticket and an open flaw go unnoticed |
+| [Jira](#jira) | Action | Push to create the ticket, pull to read its state | No: a ticket never closes a finding | 3 | Written, tested against a fake Jira, not yet tried on a real one |
 
 ## Trying a connector on real data
 
@@ -189,6 +189,22 @@ Products such as Wazuh, CoreDNS or Velero are not on endoflife.date: their end o
 6. **Once only.** Each weekly slot is recorded in the database before sending: with several replicas or a restart, a slot is sent once. A slot missed by more than six hours is skipped rather than sent late.
 7. **Failure.** A failed send is logged and retried at the next check, within the six hours.
 8. **Test.** The summary is computed by the API and tested there; sending is tested against local servers.
+
+## Jira
+
+1. **What it does.** A person picks fixes of a component, or a CVE with everything it touches, and Patchscape creates one ticket: title, level, reasons, deadline, owner, a table of what to upgrade and to which version, and links back. It then reads the state of that ticket. It writes nothing else: no comment, no transition, no ticket made on its own.
+2. **Where it goes.** The REST API version 2, which Jira Cloud and Jira Data Center share, and which takes plain text. `POST /rest/api/2/issue` creates, `GET /rest/api/2/issue/{key}` reads. A search by label serves once in a while: `/rest/api/2/search/jql` on Cloud, where the older `/rest/api/2/search` is gone, and `/rest/api/2/search` on Data Center.
+3. **Pull or push.** Push to create, when a person asks. Pull to read, every five minutes, the tickets not done and those done for less than a month. A webhook would be quicker, but needs an administrator of Jira and a way in from Jira to Patchscape: not worth it for a few tickets a week.
+4. **Can it close?** No. A ticket holds the exact findings it was made for, and only a scan closes them. The gap is the point: "done in Jira, still there" when a scan after the closure sees the flaw, "done, scan awaited" until then, "fixed, ticket to close" when every finding is gone. A finding has one open ticket at most; it can have another once the first is done or deleted.
+5. **Key.** A random label, `patchscape-<16 hexadecimal digits>`, written on the ticket and recorded before asking. When Jira does not answer, the ticket shows as "to confirm" and the next reading looks for its label: found, it is linked; not found, it is forgotten and can be asked again. So neither a lost answer nor two clicks make two tickets. A ticket moved to another project is followed under its new key.
+6. **Access.** A service account that can browse the project and create issues in it, nothing more. Cloud: its email and an API token; with a scoped token, the address is `https://api.atlassian.com/ex/jira/<cloud id>`, and the scopes are `read:jira-work` and `write:jira-work`. Data Center: a personal access token. The address must use https. In Patchscape, the roles ops, security and admin create tickets; every reader sees them. The assistant (MCP) does not create any.
+7. **What leaves.** Names and locations of components, packages, versions, CVE identifiers, owner, deadline, and the note of the person. Not the descriptions of the CVEs. The dialog shows the whole text before it is sent. Whoever reads the project learns of open flaws: restrict it.
+8. **Rules of the project.** In configuration, never in code: project, type, labels, priority of each level, and any field the project requires (`fields`, sent as is). The due date and the priority are given up when Jira says they are not on its creation screen; any other refusal is shown to the person with the words of Jira.
+9. **Failure.** A failed reading keeps the last known state and shows the error in the summary. A ticket deleted, or that our account no longer sees, shows as "not found", and is read again for three months.
+10. **Test.** `internal/jira/jiratest` is a Jira in memory: the API tests run the whole life of a ticket against it, and `task jira` serves it for a local trial.
+11. **Upkeep.** Low: four requests on a stable API. The search on Cloud is the part that changed last.
+
+Text from a source is escaped, so a package or a component cannot put a mention, an image or a link in a ticket.
 
 ## Trivy Operator
 

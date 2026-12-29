@@ -116,21 +116,27 @@ func (s *Store) Feeds(ctx context.Context) ([]Feed, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Feed])
 }
 
-// feedLock keeps two replicas from downloading the feeds at the same time.
-const feedLock = 7265418
-
 // WithFeedLock runs f only if no other replica is refreshing the feeds.
 func (s *Store) WithFeedLock(ctx context.Context, f func() error) (bool, error) {
+	return s.withLock(ctx, feedLock, f)
+}
+
+// WithTicketLock does the same for reading the tickets back.
+func (s *Store) WithTicketLock(ctx context.Context, f func() error) (bool, error) {
+	return s.withLock(ctx, ticketLock, f)
+}
+
+func (s *Store) withLock(ctx context.Context, id int, f func() error) (bool, error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer conn.Release()
 	var ok bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, feedLock).Scan(&ok); err != nil || !ok {
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, id).Scan(&ok); err != nil || !ok {
 		return false, err
 	}
-	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, feedLock) //nolint:errcheck
+	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, id) //nolint:errcheck
 	return true, f()
 }
 

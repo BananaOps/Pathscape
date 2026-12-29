@@ -19,8 +19,14 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// migrationLock keeps two replicas from migrating at the same time.
-const migrationLock = 7265417
+// Every lock of the database, together so that no two share a number: each
+// keeps two replicas from doing the same work at once.
+const (
+	migrationLock = 7265417 + iota
+	feedLock
+	productLock
+	ticketLock
+)
 
 var ErrNotFound = errors.New("not found")
 
