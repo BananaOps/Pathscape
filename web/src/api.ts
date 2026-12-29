@@ -20,6 +20,7 @@ export interface Component {
   unknown: number;
   exposure: Exposure;
   exposedBy: string[];
+  reached: boolean;
   level: Level;
   reasons: string[];
   deadline: string | null;
@@ -86,6 +87,8 @@ export interface Rules {
   unknownExposure: 'exposed' | 'internal';
   deadlines: { urgent: string; high: string; planned: string };
   confirmDeclarations: string;
+  reachedThroughLinks: 'exposed' | 'internal';
+  confirmLinks: string;
 }
 
 export interface Source {
@@ -166,11 +169,12 @@ export interface CpeName { part: 'a' | 'o' | 'h'; vendor: string; product: strin
 export interface ProductEvent { at: string; subject: string; name: string; action: 'created' | 'updated' | 'confirmed' | 'deleted'; data: { before?: Partial<ProductInput>; after?: Partial<ProductInput> } }
 
 export type LinkKind = 'http' | 'data' | 'queue' | 'admin' | 'other';
-export interface Link { id: number; from: number; to: number; kind: LinkKind; note: string; createdAt: string; createdBy: string }
+export interface Link { id: number; from: number; to: number; kind: LinkKind; note: string; createdAt: string; createdBy: string; confirmedAt: string; confirmedBy: string }
 
 export const links = {
   list: () => get<Link[]>('links'),
   create: (l: { from: number; to: number; kind: LinkKind; note?: string }) => send<Link>('POST', 'links', l),
+  confirm: (id: number) => send<Link>('POST', `links/${id}/confirm`),
   remove: (id: number) => send<unknown>('DELETE', `links/${id}`),
 };
 

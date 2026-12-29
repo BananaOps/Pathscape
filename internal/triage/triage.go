@@ -42,6 +42,7 @@ const (
 	ReasonEPSS            = "epss"
 	ReasonExposed         = "exposed"
 	ReasonExposureUnknown = "exposure_unknown"
+	ReasonReached         = "reached"
 	ReasonCritical        = "critical"
 	ReasonFix             = "fix"
 	ReasonNoFix           = "no_fix"
@@ -65,6 +66,12 @@ type Rules struct {
 	// ConfirmDeclarations is how long a declared product stays verified
 	// after a person last confirmed its version. Zero: forever.
 	ConfirmDeclarations duration `json:"confirmDeclarations"`
+	// ReachedThroughLinks says how a component that Internet reaches
+	// through links drawn by people is treated: "exposed" or "internal".
+	ReachedThroughLinks string `json:"reachedThroughLinks"`
+	// ConfirmLinks is how long a drawn link is trusted after a person last
+	// confirmed it; beyond, it is shown as to be reviewed. Zero: forever.
+	ConfirmLinks duration `json:"confirmLinks"`
 }
 
 // DeclarationMaxAge returns ConfirmDeclarations.
@@ -115,6 +122,9 @@ func (r Rules) validate() error {
 	if r.UnknownExposure != Exposed && r.UnknownExposure != Internal {
 		return errors.New(`triage rules: unknownExposure must be "exposed" or "internal"`)
 	}
+	if r.ReachedThroughLinks != Exposed && r.ReachedThroughLinks != Internal {
+		return errors.New(`triage rules: reachedThroughLinks must be "exposed" or "internal"`)
+	}
 	if r.Deadlines.Urgent.Duration <= 0 || r.Deadlines.High.Duration <= 0 || r.Deadlines.Planned.Duration <= 0 {
 		return errors.New("triage rules: every deadline must be positive")
 	}
@@ -124,6 +134,7 @@ func (r Rules) validate() error {
 // Context is what is known of a component.
 type Context struct {
 	Exposure     string // Exposed, Internal or Unknown
+	Reached      bool   // Internet reaches it through drawn links
 	Critical     bool
 	EndOfSupport bool
 }
@@ -143,6 +154,9 @@ type Decision struct {
 
 // exposure tells whether the component counts as exposed, and the reason.
 func (r Rules) exposure(c Context) (bool, string) {
+	if c.Exposure != Exposed && c.Reached && r.ReachedThroughLinks == Exposed {
+		return true, ReasonReached
+	}
 	switch c.Exposure {
 	case Exposed:
 		return true, ReasonExposed

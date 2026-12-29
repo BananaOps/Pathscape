@@ -7,5 +7,7 @@
     "high": "336h",
     "planned": "720h"
   },
-  "confirmDeclarations": "2160h"
+  "confirmDeclarations": "2160h",
+  "reachedThroughLinks": "exposed",
+  "confirmLinks": "4380h"
 }

@@ -1,7 +1,8 @@
+import { KINDS } from './map';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck } from 'lucide-react';
-import { api, type Component, type Finding } from './api';
+import { api, type Component, type Finding, type Link } from './api';
 import { LV, LEVEL, REASON, SEVC, EXPO, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total } from './ui';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
@@ -36,9 +37,10 @@ export function fixesOf(findings: Finding[]): Fix[] {
   return [...m.values()].sort((a, b) => a.k - b.k || Number(!a.fixed) - Number(!b.fixed) || b.kev - a.kev || b.epss - a.epss || b.findings.length - a.findings.length);
 }
 
-const ALL_REASONS = ['kev', 'epss', 'exposed', 'exposure_unknown', 'critical', 'end_of_support', 'fix'];
+const ALL_REASONS = ['kev', 'epss', 'exposed', 'reached', 'exposure_unknown', 'critical', 'end_of_support', 'fix'];
 
-export function Panel({ c, close, goCve }: { c: Component; close: () => void; goCve: (id: string) => void }) {
+export function Panel({ c, close, goCve, links = [], names = new Map(), open }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void }) {
+  const mine = links.filter((l) => l.from === c.id || l.to === c.id);
   const [tab, setTab] = useState<'sum' | 'fix'>('sum');
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [err, setErr] = useState('');
@@ -59,7 +61,7 @@ export function Panel({ c, close, goCve }: { c: Component; close: () => void; go
   if (c.exposure === 'exposed') reasons.add('exposed');
   if (c.exposure === 'unknown') reasons.add('exposure_unknown');
   if (c.endOfSupport) reasons.add('end_of_support');
-  const shown = ALL_REASONS.filter((r) => r !== (c.exposure === 'unknown' ? 'exposed' : 'exposure_unknown'));
+  const shown = ALL_REASONS.filter((r) => r !== (c.exposure === 'unknown' ? 'exposed' : 'exposure_unknown') && (r !== 'reached' || c.reached));
 
   return <>
     <div className="top" style={{ background: L.c, color: L.t }}>
@@ -87,6 +89,10 @@ export function Panel({ c, close, goCve }: { c: Component; close: () => void; go
         </dl>
         {c.exposedBy.length > 0 && <><h3>{c.exposure === 'exposed' ? 'Chemins depuis Internet' : c.exposure === 'internal' ? 'Accès, tous internes' : 'Pourquoi l’exposition est inconnue'}</h3>
           <ul className="vers via">{c.exposedBy.map((v) => <li key={v}>{v}</li>)}</ul></>}
+        {mine.length > 0 && <><h3>Liaisons tracées</h3>
+          <ul className="vers lks">{mine.map((l) => { const other = l.from === c.id ? l.to : l.from; return <li key={l.id}>
+            <button onClick={() => open?.(other)}>{l.from === c.id ? <>appelle <b>{names.get(other) ?? '?'}</b></> : <>appelé par <b>{names.get(other) ?? '?'}</b></>}</button>
+            <small>{KINDS[l.kind]} · tracée par {l.createdBy}</small></li>; })}</ul></>}
         <h3>Versions en service</h3>
         <ul className="vers">{[...new Set(c.versions)].map((v) => <li key={v}><code>{v}</code></li>)}</ul>
         {c.products?.length > 0 && <><h3>Produits reconnus</h3>

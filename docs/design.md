@@ -95,7 +95,7 @@ Exposure is detected on Kubernetes from Services, Ingresses and Gateway routes (
 | 4. Declared products | Catalogue, version comparison, vendor advisories, end of support | Started: declarations with history and confirmation, CVEs from NVD by product, version comparison, products recognized from running images. Left: vendor advisories, end of support from endoflife.date, import from a file |
 | 5. Servers | Linux and Windows servers, cloud accounts | To do |
 
-Links between components have a direction and a type (HTTP, data, queue, administration, other). The paths from Internet to exposed components come from the exposure evidence (Ingress, Gateway, LoadBalancer). What an application calls behind them is not seen by any source: people with a writing role draw it on the map, every change is kept with its author, and a path from Internet goes on along these links. They change no triage level yet: that would be a rule of the triage, in configuration.
+Links between components have a direction and a type (HTTP, data, queue, administration, other). The paths from Internet to exposed components come from the exposure evidence (Ingress, Gateway, LoadBalancer). What an application calls behind them is not seen by any source: people with a writing role draw it on the map, every change is kept with its author, and a path from Internet goes on along these links. A component that Internet reaches along drawn links counts as exposed by default (`reachedThroughLinks` in the triage rules, reason `reached`); set it to `internal` to keep links for display only. A link nobody confirmed within `confirmLinks` (six months by default) shows as to be reviewed, and still counts: removing it is a decision, not an oversight.
 
 ## Interface
 

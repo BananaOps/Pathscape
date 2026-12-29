@@ -35,6 +35,8 @@ server:
   #   epssThreshold: 0.1
   #   unknownExposure: exposed   # or internal
   #   deadlines: { urgent: 72h, high: 336h, planned: 720h }
+  #   reachedThroughLinks: exposed   # or internal: links drawn on the map change no level
+  #   confirmLinks: 4380h            # a drawn link not confirmed for 6 months is to be reviewed
   triageRules: {}
   # Products recognized in images, whose application CVEs come from NVD.
   # Entries come before the built-in catalogue. Example:

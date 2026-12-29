@@ -11,12 +11,12 @@ import (
 
 // contextOf returns what is known of a component. Exposure comes from the
 // source; criticality is not recorded yet.
-func contextOf(exposure string, endOfSupport bool) triage.Context {
+func contextOf(exposure string, reached, endOfSupport bool) triage.Context {
 	x := exposure
 	if x != triage.Exposed && x != triage.Internal {
 		x = triage.Unknown
 	}
-	return triage.Context{Exposure: x, EndOfSupport: endOfSupport}
+	return triage.Context{Exposure: x, Reached: reached, EndOfSupport: endOfSupport}
 }
 
 func (a *server) components(ctx context.Context) ([]store.Component, error) {
@@ -34,18 +34,19 @@ func (a *server) components(ctx context.Context) ([]store.Component, error) {
 		kev      int
 		levels   map[string]int
 		exposure string
+		reached  bool
 	}
 	by := make(map[int64]*agg, len(list))
 	for i := range list {
 		c := &list[i]
-		by[c.ID] = &agg{d: a.rules.Component(contextOf(c.Exposure, c.EndOfSupport)), levels: map[string]int{}, exposure: c.Exposure}
+		by[c.ID] = &agg{d: a.rules.Component(contextOf(c.Exposure, c.Reached, c.EndOfSupport)), levels: map[string]int{}, exposure: c.Exposure, reached: c.Reached}
 	}
 	for _, f := range facts {
 		g := by[f.ComponentID]
 		if g == nil {
 			continue
 		}
-		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixable}, contextOf(g.exposure, false))
+		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixable}, contextOf(g.exposure, g.reached, false))
 		g.d = triage.Worse(g.d, d)
 		g.levels[d.Level.String()]++
 		if f.KEV {
@@ -88,7 +89,7 @@ func levelIndex(name string) (int, bool) {
 func (a *server) decideFindings(list []store.Finding) []store.Finding {
 	for i := range list {
 		f := &list[i]
-		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixed != ""}, contextOf(f.Exposure, f.EndOfSupport))
+		d := a.rules.Finding(triage.Facts{KEV: f.KEV, EPSS: f.EPSS, Fixable: f.Fixed != ""}, contextOf(f.Exposure, f.Reached, f.EndOfSupport))
 		f.Level, f.Reasons, f.Deadline = d.Level.String(), d.Reasons, a.rules.Deadline(d.Level, triage.Since(f.OpenedAt, f.KEVAdded))
 	}
 	sort.SliceStable(list, func(i, j int) bool {
@@ -106,7 +107,7 @@ func (a *server) vulnerabilities(ctx context.Context) ([]store.Vulnerability, er
 	}
 	for i := range list {
 		v := &list[i]
-		d := a.rules.Finding(triage.Facts{KEV: v.KEV, EPSS: v.EPSS, Fixable: v.Fixable}, contextOf(v.Exposure, false))
+		d := a.rules.Finding(triage.Facts{KEV: v.KEV, EPSS: v.EPSS, Fixable: v.Fixable}, contextOf(v.Exposure, v.Reached, false))
 		v.Level, v.Reasons = d.Level.String(), d.Reasons
 	}
 	sort.SliceStable(list, func(i, j int) bool {

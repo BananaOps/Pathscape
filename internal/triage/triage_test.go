@@ -32,6 +32,14 @@ func TestFinding(t *testing.T) {
 			t.Errorf("%s: got %s %v, want %s", c.name, got.Level, got.Reasons, c.want)
 		}
 	}
+	reached := Context{Exposure: Internal, Reached: true}
+	if got := r.Finding(Facts{KEV: true}, reached); got.Level != Urgent || got.Reasons[1] != ReasonReached {
+		t.Errorf("reached through links counts as exposed: %+v", got)
+	}
+	r.ReachedThroughLinks = Internal
+	if got := r.Finding(Facts{KEV: true}, reached); got.Level != High {
+		t.Errorf("reached, rule off: %+v", got)
+	}
 	r.UnknownExposure = Internal
 	if got := r.Finding(Facts{KEV: true}, unknown); got.Level != High || got.Reasons[1] != ReasonExposureUnknown {
 		t.Errorf("unknown exposure treated as internal must say so: %+v", got)

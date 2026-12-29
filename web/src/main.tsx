@@ -139,7 +139,7 @@ function App() {
       </div>}
       <main key={view}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
-        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} />}
+        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
         {comps && view === 'sum' && <Summary list={list} vulns={vulns} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
         {comps && view === 'cve' && <CveView vulns={vulns} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
@@ -148,7 +148,7 @@ function App() {
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside className="panel" key="p" aria-label="Détail" initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
-      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} />
+      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;
 }

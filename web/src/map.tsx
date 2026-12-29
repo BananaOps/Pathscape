@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Hourglass, Link2, Maximize, Minus, Package, Plus, Route, Tag, Trash2, X } from 'lucide-react';
+import { Check, Globe, Hourglass, Link2, Maximize, Minus, Package, Plus, Route, Tag, Trash2, X } from 'lucide-react';
 import { links as linksApi, type Component, type Link, type LinkKind, type Me } from './api';
-import { LV, levelOf, total } from './ui';
+import { LV, ago, levelOf, total } from './ui';
 import { type Icon, type Shape, kubernetesLogo, lookOf } from './logos';
 
 // Isometric geometry: one cell is P pixels wide.
@@ -183,7 +183,8 @@ function reachOf(all: Component[], links: Link[]): Set<number> {
   return reach;
 }
 
-export function MapView({ list, all, sel, open, me, links, reloadLinks }: { list: Component[]; all: Component[]; sel: number | null; open: (id: number) => void; me: Me | null; links: Link[]; reloadLinks: () => void }) {
+export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge = 0 }: { list: Component[]; all: Component[]; sel: number | null; open: (id: number) => void; me: Me | null; links: Link[]; reloadLinks: () => void; maxAge?: number }) {
+  const stale = (l: Link) => maxAge > 0 && (Date.now() - new Date(l.confirmedAt).getTime()) / 3600e3 > maxAge;
   const can = !!me && me.roles.some((r) => WRITERS.includes(r));
   const [linkFrom, setLinkFrom] = useState<number | '?' | null>(null);
   const [kind, setKind] = useState<LinkKind>('http');
@@ -332,12 +333,12 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks }: { list
         })}
         {!compact && drawn.map((l, i) => {
           const a = at.get(l.from), b = at.get(l.to); if (!a || !b) return null;
-          const r = lift(route(a, b, i + 50)), on = selLink === l.id || foc === l.from || foc === l.to, risk = reach.has(l.from), col = selLink === l.id ? '#fff' : risk ? '#ffd23f' : '#a9dfe1';
+          const r = lift(route(a, b, i + 50)), on = selLink === l.id || foc === l.from || foc === l.to, risk = reach.has(l.from), col = selLink === l.id ? '#fff' : stale(l) ? '#9fb0b5' : risk ? '#ffd23f' : '#a9dfe1';
           const dim = foc !== null && !on;
           return <g key={'l' + l.id} className="link" role="button" tabIndex={0} aria-label={`Liaison ${name(l.from)} vers ${name(l.to)}, ${KINDS[l.kind]}`} style={{ opacity: dim ? 0.15 : 1 }} transform={r.t}
             onClick={(ev) => { ev.stopPropagation(); setSelLink(l.id); }} onKeyDown={key(() => setSelLink(l.id))}>
             <path d={r.d} fill="none" stroke="transparent" strokeWidth="18" />
-            <path d={r.d} fill="none" stroke={col} strokeOpacity=".4" strokeWidth={on ? 6 : 4} strokeDasharray={l.kind === 'admin' ? '10 7' : undefined} />
+            <path d={r.d} fill="none" stroke={col} strokeOpacity=".4" strokeWidth={on ? 6 : 4} strokeDasharray={stale(l) ? '4 8' : l.kind === 'admin' ? '10 7' : undefined} />
             <path className="flow" d={r.d} fill="none" stroke={col} strokeWidth={on ? 3 : 2.2} />
             <path d={r.head} fill={col} />
           </g>;
@@ -370,7 +371,8 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks }: { list
       <select aria-label="Type de liaison" value={kind} onChange={(e) => setKind(e.target.value as LinkKind)}>{(Object.keys(KINDS) as LinkKind[]).map((k) => <option key={k} value={k}>{KINDS[k]}</option>)}</select>
       <button onClick={() => { setLinkFrom(null); setMsg(''); }}>Annuler</button></div>}
     {linkFrom === null && cur && <div className="hint" role="status"><Link2 size={18} aria-hidden="true" />
-      <span>{name(cur.from)} → {name(cur.to)} · {KINDS[cur.kind]}{cur.note ? ` · ${cur.note}` : ''} · tracée par {cur.createdBy}{reach.has(cur.from) ? ' · sur un chemin depuis Internet' : ''}</span>
+      <span>{name(cur.from)} → {name(cur.to)} · {KINDS[cur.kind]}{cur.note ? ` · ${cur.note}` : ''} · {stale(cur) ? `à revoir : confirmée par ${cur.confirmedBy} ${ago(cur.confirmedAt)}` : `tracée par ${cur.createdBy}`}{reach.has(cur.from) ? ' · sur un chemin depuis Internet' : ''}</span>
+      {can && <button onClick={() => linksApi.confirm(cur.id).then(reloadLinks, (e: Error) => setMsg(e.message))}><Check size={15} aria-hidden="true" /> Confirmer</button>}
       {can && <button onClick={() => linksApi.remove(cur.id).then(() => { setSelLink(null); reloadLinks(); }, (e: Error) => setMsg(e.message))}><Trash2 size={15} aria-hidden="true" /> Supprimer</button>}
       <button aria-label="Fermer" onClick={() => setSelLink(null)}><X size={15} aria-hidden="true" /></button></div>}
     <div className="legend">{LV.map((l) => <span key={l.name}><i style={{ background: l.c }} />{l.name}</span>)}<span><Hourglass size={14} aria-hidden="true" />Fin de support</span>{compact && <span>Vue par emplacement : cliquez pour zoomer</span>}{(edges.length > 0 || drawn.length > 0) && <span><i className="ln y" />Chemin depuis Internet</span>}{drawn.length > 0 && <span><i className="ln" />Liaison tracée</span>}</div>

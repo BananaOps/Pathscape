@@ -42,6 +42,7 @@ export const REASON: Record<string, string> = {
   epss: 'Exploitation probable (EPSS)',
   exposed: 'Exposé à Internet',
   exposure_unknown: 'Exposition inconnue',
+  reached: 'Atteint depuis Internet par une liaison',
   critical: 'Critique pour l’activité',
   fix: 'Correctif disponible',
   no_fix: 'Aucun correctif',

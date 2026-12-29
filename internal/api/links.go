@@ -38,6 +38,13 @@ func (a *server) linkRoutes(mux *http.ServeMux) {
 		}
 		return l, err
 	}))
+	mux.HandleFunc("POST /api/v1/links/{id}/confirm", a.write(func(r *http.Request, by store.Author) (any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return nil, err
+		}
+		return s.ConfirmLink(r.Context(), id, by)
+	}))
 	mux.HandleFunc("DELETE /api/v1/links/{id}", a.write(func(r *http.Request, by store.Author) (any, error) {
 		id, err := pathID(r)
 		if err != nil {

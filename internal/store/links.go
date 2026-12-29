@@ -25,6 +25,9 @@ type Link struct {
 	Note      string    `json:"note" db:"note"`
 	CreatedAt time.Time `json:"createdAt" db:"created_at"`
 	CreatedBy string    `json:"createdBy" db:"created_by"`
+	// The last time a person said the link still holds.
+	ConfirmedAt time.Time `json:"confirmedAt" db:"confirmed_at"`
+	ConfirmedBy string    `json:"confirmedBy" db:"confirmed_by"`
 }
 
 // LinkEvent is one change of a link.
@@ -36,7 +39,7 @@ type LinkEvent struct {
 	Data   json.RawMessage `json:"data" db:"data"`
 }
 
-const linksSQL = `SELECT id, from_id, to_id, kind, note, created_at, created_by FROM links`
+const linksSQL = `SELECT id, from_id, to_id, kind, note, created_at, created_by, confirmed_at, confirmed_by FROM links`
 
 // Links lists the links.
 func (s *Store) Links(ctx context.Context) ([]Link, error) {
@@ -71,8 +74,8 @@ func (s *Store) AddLink(ctx context.Context, l Link, by Author) (Link, error) {
 		if n != 2 {
 			return ErrNotFound
 		}
-		rows, err := tx.Query(ctx, `INSERT INTO links (from_id, to_id, kind, note, created_by) VALUES ($1, $2, $3, $4, $5)
-			RETURNING id, from_id, to_id, kind, note, created_at, created_by`, l.From, l.To, l.Kind, l.Note, by.label())
+		rows, err := tx.Query(ctx, `INSERT INTO links (from_id, to_id, kind, note, created_by, confirmed_by) VALUES ($1, $2, $3, $4, $5, $5)
+			RETURNING id, from_id, to_id, kind, note, created_at, created_by, confirmed_at, confirmed_by`, l.From, l.To, l.Kind, l.Note, by.label())
 		if err != nil {
 			return err
 		}
@@ -85,6 +88,27 @@ func (s *Store) AddLink(ctx context.Context, l Link, by Author) (Link, error) {
 			return err
 		}
 		return linkEvent(ctx, tx, l, by, "created")
+	})
+	return l, err
+}
+
+// ConfirmLink records that a link still holds.
+func (s *Store) ConfirmLink(ctx context.Context, id int64, by Author) (Link, error) {
+	var l Link
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE links SET confirmed_at = now(), confirmed_by = $2 WHERE id = $1
+			RETURNING id, from_id, to_id, kind, note, created_at, created_by, confirmed_at, confirmed_by`, id, by.label())
+		if err != nil {
+			return err
+		}
+		l, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Link])
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return linkEvent(ctx, tx, l, by, "confirmed")
 	})
 	return l, err
 }
