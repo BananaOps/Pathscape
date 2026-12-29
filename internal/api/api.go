@@ -52,6 +52,7 @@ func New(s *store.Store, log *slog.Logger, readToken string) http.Handler {
 		}
 		return s.ComponentFindings(r.Context(), id)
 	}))
+	mux.HandleFunc("GET /api/v1/vulnerabilities", a.read(func(r *http.Request) (any, error) { return s.Vulnerabilities(r.Context()) }))
 	mux.HandleFunc("GET /api/v1/vulnerabilities/{id}/findings", a.read(func(r *http.Request) (any, error) {
 		return s.Affected(r.Context(), strings.ToUpper(r.PathValue("id")))
 	}))

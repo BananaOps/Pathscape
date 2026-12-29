@@ -155,6 +155,11 @@ func TestFindingsCloseOnEvidenceOnly(t *testing.T) {
 	if len(found) != 1 || found[0].Component != "web" || found[0].Severity != "HIGH" {
 		t.Fatalf("affected components: %+v", found)
 	}
+	var vulns []store.Vulnerability
+	e.get("/api/v1/vulnerabilities", "reader", &vulns)
+	if len(vulns) != 2 || vulns[0].Components != 1 || vulns[0].Severity != "HIGH" || vulns[0].Fixable {
+		t.Fatalf("vulnerabilities: %+v", vulns)
+	}
 	// The deadline of a flaw that comes back starts again.
 	var first, opened time.Time
 	var events string

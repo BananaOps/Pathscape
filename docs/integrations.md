@@ -58,10 +58,26 @@ Copy this list into a new section below and answer every point.
 | EPSS | Enrichment | Pull, daily | — | 3 | To study |
 | Amazon Inspector | Inventory | Pull, read-only role | To confirm with its coverage API | 3 or 5 | To study first: it may cover EC2 Linux and Windows, EKS nodes and registries at once |
 | Trivy or CycloneDX report from CI | Inventory | Push | No, always `partial` | Later | To study |
+| Trivy CLI on a cluster (`trivy k8s`) | Inventory | Pull, from a machine or a CronJob outside the cluster | To study: it scans only the workloads it can list | Later | To study, for clusters where Trivy Operator cannot be installed |
 | AWS Systems Manager Patch Manager | Inventory | Pull | Partly | 5 | To question: it reports missing patches, not CVEs, and may duplicate Inspector |
 | OSV | Enrichment | Pull, by name and version | — | 4 | To study: mapping a declared name to its identifier |
 | endoflife.date | Enrichment | Pull | — | 4 | To study |
 | Jira | Action | Patchscape creates the ticket | — | 3 | To study: without reading the ticket state back, a closed ticket and an open flaw go unnoticed |
+
+## Trying a connector on real data
+
+A real cluster can be replayed locally, even without Trivy Operator, to try the collector on real volumes and real image names:
+
+```sh
+task snapshot:take CONTEXT=<kubectl context> NAME=<name>   # read-only copy, then one `trivy image` per image
+task serve                                                 # in another terminal
+task snapshot:replay NAME=<name>                           # the real collector reads the copy
+```
+
+- The copy keeps only names, images, owners and phases: environment variables, volumes, labels and annotations are dropped by `tools/snapshot/minimize.jq`.
+- Images are pulled with your own registry credentials. Log in to private registries first.
+- `tools/snapshot` builds the reports that Trivy Operator would write, then serves the copy as a Kubernetes API.
+- A snapshot describes the flaws of a real system. It stays in `.private/`, which git ignores, and is never committed, shared or used as test data in the repository.
 
 ## Trivy Operator
 

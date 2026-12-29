@@ -130,3 +130,32 @@ func (s *Store) Sources(ctx context.Context) ([]Source, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Source])
 }
+
+// Vulnerability is an open vulnerability of the inventory, with its reach.
+type Vulnerability struct {
+	ID         string    `json:"id" db:"id"`
+	Title      string    `json:"title" db:"title"`
+	Link       string    `json:"link" db:"link"`
+	Severity   string    `json:"severity" db:"severity"`
+	Score      *float64  `json:"score" db:"score"`
+	Components int       `json:"components" db:"components"`
+	Fixable    bool      `json:"fixable" db:"fixable"`
+	OpenedAt   time.Time `json:"openedAt" db:"opened_at"`
+}
+
+// Vulnerabilities lists open vulnerabilities, the worst and widest first.
+func (s *Store) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT v.id, v.title, v.link,
+			(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'])[min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity))] AS severity,
+			max(f.score) AS score, count(DISTINCT t.component_id)::int AS components,
+			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at
+		FROM findings f JOIN targets t ON t.id = f.target_id JOIN vulnerabilities v ON v.id = f.vulnerability_id
+		WHERE f.closed_at IS NULL
+		GROUP BY v.id
+		ORDER BY min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity)), components DESC, max(f.score) DESC NULLS LAST, v.id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[Vulnerability])
+}
