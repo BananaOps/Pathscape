@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck, Radar } from 'lucide-react';
+import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, LogIn, PackageCheck, Radar } from 'lucide-react';
 import { api, auth, links as linksApi, tickets as ticketsApi, type Tickets, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
 import { NO_TICKETS } from './tickets';
 import { LV, levelOf, pl, Tile, Err, useSettled } from './ui';
@@ -68,7 +68,7 @@ function GlobalSearch({ list, open, cve }: { list: Component[]; open: (id: numbe
   return <div className="gs" ref={box} onBlur={(e) => { if (!box.current!.contains(e.relatedTarget as Node)) setOn(false); }} onKeyDown={(e) => { if (e.key === 'Escape') setOn(false); }}>
     <label className="srch"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Rechercher un composant ou une CVE" placeholder="Composant, image ou CVE" value={q} onFocus={() => setOn(true)} onChange={(e) => { setQ(e.target.value); setOn(true); }} /></label>
     {on && s && <div className="res">
-      {cs.map((c) => <button key={c.id} onClick={() => go(() => open(c.id))}><Tile k={levelOf(c)} icon={Box} size={32} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span></button>)}
+      {cs.map((c) => <button key={c.id} onClick={() => go(() => open(c.id))}><Tile k={levelOf(c)} c={c} size={32} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span></button>)}
       {vs.map((v) => <button key={v.id} onClick={() => go(() => cve(v.id))}><span className="tile" style={{ width: 32, height: 32, background: 'var(--watch-bg)' }}><Bug size={18} aria-hidden="true" /></span><span><strong>{v.title || v.id}</strong><small>{v.id}</small></span></button>)}
       {!cs.length && !vs.length && <p role="status">{done === s ? 'Aucun résultat' : 'Recherche…'}</p>}
     </div>}
@@ -182,7 +182,7 @@ function App() {
         {comps && view === 'sum' && <Summary list={base} tickets={tickets} rev={rev} sources={sources} rules={rules} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} open={open} go={goCve} toList={(k) => { setLv(k); nav('list'); }} toNew={() => nav('new')} />}
         {comps && view === 'new' && <RecentView rev={rev} goCve={goCve} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
-        {comps && view === 'cve' && <CveView rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} toMap={(id) => { setLv(-1); setPlace(''); setSrc(''); nav('map', id); }} />}
+        {comps && view === 'cve' && <CveView all={all} rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} toMap={(id) => { setLv(-1); setPlace(''); setSrc(''); nav('map', id); }} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>

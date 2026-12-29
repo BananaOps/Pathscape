@@ -4,7 +4,8 @@ import { NO_TICKETS, TicketTag, ticketsOf } from './tickets';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History } from 'lucide-react';
 import { api, context, type Component, type ContextEvent, type Finding, type Link, type Tickets } from './api';
-import { LV, LEVEL, REASON, SEVI, EXPO, Err, Tabs, tabPanel, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
+import { lookOf } from './logos';
+import { LV, LEVEL, REASON, Logo, SEVI, EXPO, Err, Tabs, tabPanel, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
 
 // A fix closes every flaw of a package at one version, wherever the component
 // holds it: the unit of work.
@@ -85,7 +86,7 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
 
   return <>
     <div className="top" style={{ background: L.c, color: L.t }}>
-      <span className="tile" style={{ width: 52, height: 52, background: 'rgba(255,255,255,.94)', color: 'var(--ink)' }}><Box size={28} aria-hidden="true" /></span>
+      <span className="tile" style={{ width: 52, height: 52, background: 'rgba(255,255,255,.94)', color: 'var(--ink)' }}><Logo i={lookOf(c).icon} size={30} /></span>
       <div><h2>{c.name}</h2><p><I size={16} aria-hidden="true" />{L.name}{c.deadline && k < 4 ? ', ' : ''}{k < 4 && <Due iso={c.deadline} />}</p></div>
       <button className="icb" aria-label="Fermer le détail" onClick={close}><X size={20} /></button>
     </div>

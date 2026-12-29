@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Box, Rss, Info, MapPinned, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Rss, Info, MapPinned, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
 import { acceptances, api, type Acceptance, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
 import { LV, LEVEL, SEVN, SEVC, SEVI, Err, useSettled, EXPO, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Ransom, Due, ago, date, pl, pct } from './ui';
 import { AcceptanceList, AcceptedTag, Decide, accepted } from './decisions';
@@ -51,7 +51,7 @@ export function Summary({ list, tickets, rev, sources, rules, canWrite, canAccep
     <div className="cols">
       <div className="stack"><div className="card wide"><Title i={Flame} side={late > 0 ? <span className="due late side">{pl(late, 'composant en retard', 'composants en retard')}</span> : undefined}>À traiter en premier</Title>
         {eol > 0 && <p className="muted">{pl(eol, 'composant repose', 'composants reposent')} sur un système sans support éditeur.</p>}
-        {first.map((c) => <button key={c.id} className="row" onClick={() => open(c.id)}><Tile k={levelOf(c)} icon={Box} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span>{c.kev > 0 && <Kev n={c.kev} />}{c.exposure === 'exposed' && <Expo x="exposed" />}{c.endOfSupport && <Eol />}<Pill k={levelOf(c)} /><em className="dl"><Due iso={c.deadline} /></em></button>)}
+        {first.map((c) => <button key={c.id} className="row" onClick={() => open(c.id)}><Tile k={levelOf(c)} c={c} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span>{c.kev > 0 && <Kev n={c.kev} />}{c.exposure === 'exposed' && <Expo x="exposed" />}{c.endOfSupport && <Eol />}<Pill k={levelOf(c)} /><em className="dl"><Due iso={c.deadline} /></em></button>)}
         {!first.length && <p className="muted">Aucun composant en urgence ni prioritaire.</p>}
       </div>
       {(tickets.enabled || tickets.tickets.length > 0) && <div className="card wide"><Title i={TicketIcon}>Tickets</Title><TicketList all={tickets} canWrite={canWrite} reload={reloadTickets} /></div>}
@@ -101,7 +101,7 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
     <div className="card flush"><div className="tb comps" ref={body} role="table" aria-label="Composants" aria-rowcount={rows.length + 1}>
       <div className="tr th" role="row">{th('name', 'Composant')}{th('place', 'Emplacement')}{th('level', 'Niveau')}{th('due', 'Échéance')}{th('count', 'CVE ouvertes')}<span role="columnheader">État</span><span role="columnheader">Source</span></div>
       {rows.slice(0, max).map((c, i) => <div key={c.id} role="row" aria-rowindex={i + 2} className={'tr' + (sel === c.id ? ' on' : '')}>
-        <span role="cell"><button className="nm" onClick={() => open(c.id)}><Tile k={levelOf(c)} icon={Box} /><span><strong>{c.name}</strong><small>{c.kind}</small></span></button></span>
+        <span role="cell"><button className="nm" onClick={() => open(c.id)}><Tile k={levelOf(c)} c={c} /><span><strong>{c.name}</strong><small>{c.kind}</small></span></button></span>
         <span role="cell" className="ex">{c.location}</span>
         <span role="cell"><Pill k={levelOf(c)} /></span>
         <span role="cell">{levelOf(c) < 3 ? <Due iso={c.deadline} /> : <span className="muted">–</span>}</span>
@@ -114,7 +114,7 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
 }
 
 const PAGE = 100;
-export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open, toMap }: { rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void; toMap: (id: string) => void }) {
+export function CveView({ all: fleet, rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open, toMap }: { all: Component[]; rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void; toMap: (id: string) => void }) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<'' | 'kev' | 'fixable'>('');
   const asked = useSettled(q.trim());
   const [page, setPage] = useState<VulnPage | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -139,6 +139,7 @@ export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTicke
     return () => { live = false; };
   }, [missing, pick]);
   const cur = listed ?? (alone?.id === pick ? alone.v : null);
+  const byId = useMemo(() => new Map(fleet.map((c) => [c.id, c])), [fleet]);
   const [aff, setAff] = useState<Finding[] | null>(null);
   const [again, setAgain] = useState(0);
   useEffect(() => setAff(null), [cur?.id]);
@@ -175,7 +176,7 @@ export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTicke
       {cur.link && <p><a className="lk2" href={cur.link} target="_blank" rel="noreferrer noopener">Fiche détaillée <ExternalLink size={14} aria-hidden="true" /></a></p>}
       <Title sub i={Boxes} side={<button className="btn sec sm side" onClick={() => toMap(cur.id)}><MapPinned size={16} aria-hidden="true" />Voir sur la carte</button>}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>
       {!aff && <p className="muted">Chargement…</p>}
-      <div className="af">{comps.map((fs) => { const f = fs[0], fk = LEVEL[f.level]; return <button key={f.componentId} onClick={() => open(f.componentId)}><span className="tile" style={{ width: 34, height: 34, background: LV[fk].c, color: LV[fk].t }}><Box size={18} aria-hidden="true" /></span><span><strong>{f.component}</strong><small>{[f.location, f.source].filter(Boolean).join(' · ')}</small><small className="ex">{[...new Set(fs.map((x) => `${x.package} ${x.installed}${x.fixed ? ' → ' + x.fixed : ''}`))].join(' · ')}</small><small><Due iso={f.deadline} /></small></span></button>; })}</div>
+      <div className="af">{comps.map((fs) => { const f = fs[0], fk = LEVEL[f.level]; return <button key={f.componentId} onClick={() => open(f.componentId)}><Tile k={fk} c={byId.get(f.componentId) ?? { name: f.component, kind: '', versions: [] }} size={34} /><span><strong>{f.component}</strong><small>{[f.location, f.source].filter(Boolean).join(' · ')}</small><small className="ex">{[...new Set(fs.map((x) => `${x.package} ${x.installed}${x.fixed ? ' → ' + x.fixed : ''}`))].join(' · ')}</small><small><Due iso={f.deadline} /></small></span></button>; })}</div>
       {(tks.length > 0 || oks.length > 0) && <div className="badges">{tks.map((t) => <TicketTag key={t.id} t={t} />)}{oks.map((f) => <AcceptedTag key={f.acceptanceId} f={f} />)}</div>}
       {aff && <Decide findings={aff} tickets={tickets} canWrite={canWrite} canAccept={canAccept} done={(levels) => { setAgain((n) => n + 1); if (levels) reload(); else reloadTickets(); }} />}
     </motion.div> : <div className="card none"><p>{missing ? 'Chargement…' : pick ? `${pick} n’est ouverte sur aucun composant.` : 'Aucune CVE ne correspond.'}</p></div>}

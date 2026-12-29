@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import type { LucideIcon } from 'lucide-react';
 import { CalendarClock, CheckCircle2, CircleHelp, Eye, Flame, TriangleAlert, Hourglass, Skull, Globe, Lock } from 'lucide-react';
 import type { Component, Exposure, Level, Severity } from './api';
+import { lookOf, type Icon } from './logos';
 
 // Levels of the triage, from the rules of the server. "Not verified" is never
 // shown as "nothing to do".
@@ -89,8 +90,16 @@ export function Pill({ k, label }: { k: number; label?: string }) {
   return <span className="pill" style={{ background: L.bg, color: L.ink }}><I size={15} aria-hidden="true" />{label ?? L.name}</span>;
 }
 
-export function Tile({ k, icon: I, size = 38 }: { k: number; icon: LucideIcon; size?: number }) {
-  return <span className="tile" style={{ width: size, height: size, background: LV[k].c, color: LV[k].t }}><I size={size * 0.55} aria-hidden="true" /></span>;
+// The logo of a product, or the icon of its family.
+export function Logo({ i, size = 20, x, y }: { i: Icon; size?: number; x?: number; y?: number }) {
+  if (typeof i === 'string') return <svg viewBox="0 0 24 24" width={size} height={size} x={x} y={y} aria-hidden="true"><path fill="currentColor" d={i} /></svg>;
+  const I = i;
+  return <I size={size} x={x} y={y} aria-hidden="true" />;
+}
+
+// A component wears the same logo here as on the map, on the color of a level.
+export function Tile({ k, c, size = 38 }: { k: number; c: Parameters<typeof lookOf>[0]; size?: number }) {
+  return <span className="tile" style={{ width: size, height: size, background: LV[k].c, color: LV[k].t }}><Logo i={lookOf(c).icon} size={size * 0.55} /></span>;
 }
 
 export const Eol = () => <span className="tag warn"><Hourglass size={14} aria-hidden="true" />Fin de support</span>;

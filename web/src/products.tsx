@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Hourglass, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
 import { api, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
-import { LV, LEVEL, SEVI, SEVN, Err, Tabs, tabPanel, levelOf, Pill, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
-import { lookOf, type Icon } from './logos';
-
-function Logo({ i, size = 20 }: { i: Icon; size?: number }) {
-  if (typeof i === 'string') return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path fill="currentColor" d={i} /></svg>;
-  const I = i;
-  return <I size={size} aria-hidden="true" />;
-}
+import { LV, LEVEL, SEVI, SEVN, Err, Tabs, tabPanel, levelOf, Pill, Tile, Logo, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
+import { lookOf } from './logos';
 
 const WRITERS = ['ops', 'security', 'admin'];
 const EMPTY: ProductInput = { name: '', part: 'a', vendor: '', product: '', version: '', location: '', exposure: 'unknown', endOfSupport: false, owner: '', notes: '' };
@@ -127,7 +121,7 @@ function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Compo
         const c = p.componentId != null ? byId.get(p.componentId) : undefined, k = c ? levelOf(c) : 5;
         const stale = maxAge > 0 && (Date.now() - new Date(p.confirmedAt).getTime()) / 3600e3 > maxAge;
         return <div key={p.id} className="tr" role="row">
-          <span role="cell"><button className="nm" onClick={() => c && open(c.id)} disabled={!c}><span className="tile" style={{ width: 38, height: 38, background: LV[k].c, color: LV[k].t }}><Box size={20} aria-hidden="true" /></span><span><strong>{p.name}</strong><small>{p.vendor}:{p.product} · {PART[p.part]}{p.location ? ' · ' + p.location : ''}</small></span></button></span>
+          <span role="cell"><button className="nm" onClick={() => c && open(c.id)} disabled={!c}><Tile k={k} c={c ?? { name: p.name, kind: 'Product', versions: [p.product] }} /><span><strong>{p.name}</strong><small>{p.vendor}:{p.product} · {PART[p.part]}{p.location ? ' · ' + p.location : ''}</small></span></button></span>
           <span role="cell" data-l="Version"><code>{p.version}</code></span>
           <span role="cell">{c ? <Pill k={k} /> : <span className="muted">en attente</span>}</span>
           <span role="cell">{c ? <Bars c={c} /> : '–'}</span>

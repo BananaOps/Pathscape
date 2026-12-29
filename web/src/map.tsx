@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bug, Check, Globe, Hourglass, Link2, Maximize, Minus, Package, Plus, Route, Star, Tag, Trash2, X } from 'lucide-react';
 import { api, links as linksApi, type Component, type Link, type LinkKind, type Me } from './api';
-import { LV, ago, levelOf, pl, total } from './ui';
+import { LV, Logo as Ico, ago, levelOf, pl, total } from './ui';
 import { type Icon, type Shape, kubernetesLogo, lookOf } from './logos';
 
 // Isometric geometry: one cell is P pixels wide.
@@ -67,12 +67,6 @@ function layout(list: Component[]): { zones: Zone[]; regions: Region[] } {
 const total_ = total;
 
 // An icon in SVG: a Simple Icons path, or a Lucide icon.
-function Ico({ i, size = 20, x = 0, y = 0 }: { i: Icon; size?: number; x?: number; y?: number }) {
-  if (typeof i === 'string') return <svg viewBox="0 0 24 24" width={size} height={size} x={x} y={y} aria-hidden="true"><path fill="currentColor" d={i} /></svg>;
-  const I = i;
-  return <I size={size} x={x} y={y} aria-hidden="true" />;
-}
-
 // A logo lying on the top face of a block.
 const Logo = ({ i, h, c, size = 32 }: { i: Icon; h: number; c: string; size?: number }) =>
   <g transform={`matrix(.866 .5 -.866 .5 0 ${-h})`} color={c}><Ico i={i} size={size} x={-size / 2} y={-size / 2} /></g>;
