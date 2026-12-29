@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Hourglass, Maximize, Minus, Plus, Tag } from 'lucide-react';
+import { Globe, Hourglass, Maximize, Minus, Package, Plus, Route, Tag } from 'lucide-react';
 import type { Component } from './api';
 import { LV, levelOf, total } from './ui';
+import { type Icon, type Shape, kubernetesLogo, lookOf } from './logos';
 
 // Isometric geometry: one cell is P pixels wide.
 const P = 118, A = P * 0.866, B = P * 0.5;
@@ -9,6 +10,8 @@ const iso = (x: number, y: number): [number, number] => [(x - y) * A, (x + y) * 
 const f1 = (n: number) => n.toFixed(1);
 const D = (a: [number, number][]) => 'M' + a.map((p) => f1(p[0]) + ' ' + f1(p[1])).join('L') + 'Z';
 const Q = (x: number, y: number, h: number): [number, number] => { const p = iso(x, y); return [p[0], p[1] - h]; };
+// Internet stands left of the first zone.
+const NET = { x: -1.3, y: 0.6 };
 
 interface Zone { id: string; name: string; sub: string; x: number; y: number; w: number; h: number; items: Component[] }
 
@@ -30,17 +33,115 @@ function layout(list: Component[]): Zone[] {
   return zs;
 }
 
+// An icon in SVG: a Simple Icons path, or a Lucide icon.
+function Ico({ i, size = 20, x = 0, y = 0 }: { i: Icon; size?: number; x?: number; y?: number }) {
+  if (typeof i === 'string') return <svg viewBox="0 0 24 24" width={size} height={size} x={x} y={y} aria-hidden="true"><path fill="currentColor" d={i} /></svg>;
+  const I = i;
+  return <I size={size} x={x} y={y} aria-hidden="true" />;
+}
+
+// A logo lying on the top face of a block.
+const Logo = ({ i, h, c, size = 32 }: { i: Icon; h: number; c: string; size?: number }) =>
+  <g transform={`matrix(.866 .5 -.866 .5 0 ${-h})`} color={c}><Ico i={i} size={size} x={-size / 2} y={-size / 2} /></g>;
+
+type Faces = { l: string; r: string; top: string };
+function Cube({ s, h, z = 0, c }: { s: number; h: number; z?: number; c: Faces }) {
+  return <g>
+    <path fill={c.l} d={D([Q(-s, s, z), Q(s, s, z), Q(s, s, z + h), Q(-s, s, z + h)])} />
+    <path fill={c.r} d={D([Q(s, -s, z), Q(s, s, z), Q(s, s, z + h), Q(s, -s, z + h)])} />
+    <path fill={c.top} stroke="#fff" strokeOpacity=".35" d={D([Q(-s, -s, z + h), Q(s, -s, z + h), Q(s, s, z + h), Q(-s, s, z + h)])} />
+  </g>;
+}
+
+// Heights of the shapes: servers stand tall, network gear lies flat.
+const HT: Record<Shape, number> = { srv: 50, db: 40, net: 24, id: 36, box: 36 };
+
+// One volume for each family of component, with the logo of its product.
+function Shape3D({ shape, k, i }: { shape: Shape; k: number; i: Icon }) {
+  const c = LV[k], ink = c.t, h = HT[shape];
+  if (shape === 'db') {
+    const rx = 38, ry = 22;
+    return <g>
+      <path fill={c.l} d={`M${-rx} ${-h}V0A${rx} ${ry} 0 0 0 ${rx} 0V${-h}Z`} />
+      <path fill={c.r} d={`M8 ${21.5 - h}V21.5A${rx} ${ry} 0 0 0 ${rx} 0V${-h}Z`} />
+      {[13, 26].map((y) => <path key={y} d={`M${-rx} ${-y}A${rx} ${ry} 0 0 0 ${rx} ${-y}`} fill="none" stroke="#fff" strokeOpacity=".5" strokeWidth="1.5" />)}
+      <ellipse cy={-h} rx={rx} ry={ry} fill={c.top} stroke="#fff" strokeOpacity=".35" />
+      <Logo i={i} h={h} c={ink} size={28} />
+    </g>;
+  }
+  if (shape === 'srv') return <g>
+    <Cube s={0.21} h={h} c={c} />
+    {[8, 21, 34].map((y) => <g key={y}>
+      <path d={D([Q(-0.17, 0.21, y), Q(0.17, 0.21, y), Q(0.17, 0.21, y + 9), Q(-0.17, 0.21, y + 9)])} fill="#04191c" fillOpacity=".38" />
+      <path d={D([Q(0.07, 0.21, y + 3), Q(0.13, 0.21, y + 3), Q(0.13, 0.21, y + 6), Q(0.07, 0.21, y + 6)])} fill={y === 34 && k < 2 ? '#ffd23f' : '#b9ffe6'} />
+    </g>)}
+    <Logo i={i} h={h} c={ink} size={28} />
+  </g>;
+  if (shape === 'net') return <g>
+    <Cube s={0.27} h={h} c={c} />
+    {[-0.18, -0.06, 0.06, 0.18].map((x) => <path key={x} d={D([Q(x - 0.035, 0.27, 8), Q(x + 0.035, 0.27, 8), Q(x + 0.035, 0.27, 16), Q(x - 0.035, 0.27, 16)])} fill="#04191c" fillOpacity=".5" />)}
+    <Logo i={i} h={h} c={ink} size={34} />
+  </g>;
+  if (shape === 'id') return <g>
+    <Cube s={0.25} h={11} c={c} /><Cube s={0.19} h={5} z={11} c={{ l: '#0b2f35', r: '#08262b', top: '#0b2f35' }} /><Cube s={0.25} h={20} z={16} c={c} />
+    <Logo i={i} h={h} c={ink} />
+  </g>;
+  return <g>
+    <Cube s={0.23} h={h} c={c} />
+    {[-0.12, 0, 0.12].map((x) => <g key={x} stroke="#fff" strokeOpacity=".3" strokeWidth="2"><path d={`M${Q(x, 0.23, 6)}L${Q(x, 0.23, 32)}`} /><path d={`M${Q(0.23, x, 6)}L${Q(0.23, x, 32)}`} /></g>)}
+    <Logo i={i} h={h} c={ink} size={30} />
+  </g>;
+}
+
 function Block({ c, on }: { c: Component; on: boolean }) {
-  const k = levelOf(c), L = LV[k], n = total(c), h = 16 + Math.min(54, Math.log2(1 + n) * 6), s = 0.26;
+  const k = levelOf(c), L = LV[k], look = lookOf(c), h = HT[look.shape];
   return <g>
     <path d={D([Q(-0.38, -0.38, 0), Q(0.38, -0.38, 0), Q(0.38, 0.38, 0), Q(-0.38, 0.38, 0)])} fill={on ? '#ffd23f' : '#0c383e'} fillOpacity={on ? 0.95 : 0.55}
       stroke={on ? '#fff' : L.top} strokeWidth={k < 2 || on ? 2.5 : 1} strokeDasharray={k === 5 ? '6 5' : undefined} />
     {k === 0 && <ellipse className="ping" rx="56" ry="32" fill="none" stroke={L.top} strokeWidth="2.5" />}
-    <path fill={L.l} d={D([Q(-s, s, 0), Q(s, s, 0), Q(s, s, h), Q(-s, s, h)])} />
-    <path fill={L.r} d={D([Q(s, -s, 0), Q(s, s, 0), Q(s, s, h), Q(s, -s, h)])} />
-    <path fill={L.top} stroke="#fff" strokeOpacity=".35" d={D([Q(-s, -s, h), Q(s, -s, h), Q(s, s, h), Q(-s, s, h)])} />
-    {c.endOfSupport && <g transform={`translate(30 ${-h - 4})`}><circle r="11" fill="#10181c" /><Hourglass size={13} x={-6.5} y={-6.5} color="#ffd23f" /></g>}
+    <Shape3D shape={look.shape} k={k} i={look.icon} />
+    {c.endOfSupport && <g transform={`translate(34 ${-h - 2})`}><circle r="11" fill="#10181c" /><Hourglass size={13} x={-6.5} y={-6.5} color="#ffd23f" /></g>}
   </g>;
+}
+
+type Pt = { x: number; y: number };
+interface Edge { id: string; a: number | 'net'; b: number }
+
+// Paths from Internet, from the exposure evidence: Internet reaches the
+// ingress controllers that own a public load balancer, and through them the
+// applications they publish. Without a known controller, Internet reaches the
+// application directly.
+function edgesOf(all: Component[]): Edge[] {
+  const exposed = all.filter((c) => c.exposure === 'exposed');
+  const gates = exposed.filter((c) => lookOf(c).shape === 'net' && c.exposedBy.some((v) => v.startsWith('Service ')));
+  const out = new Map<string, Edge>();
+  const add = (a: number | 'net', b: number) => out.set(a + '-' + b, { id: a + '-' + b, a, b });
+  for (const g of gates) add('net', g.id);
+  for (const c of exposed) {
+    if (gates.includes(c)) continue;
+    const near = gates.filter((g) => g.source === c.source);
+    const cls = c.exposedBy.map((v) => /class ([\w.-]+)/.exec(v)?.[1]).filter((x): x is string => !!x);
+    const by = near.filter((g) => cls.some((k) => g.name.includes(k) || k.includes(g.name) || g.exposedBy.some((v) => v.includes(k))));
+    const via = by.length ? by : near.length === 1 ? near : [];
+    if (via.length) via.forEach((g) => add(g.id, c.id)); else add('net', c.id);
+  }
+  return [...out.values()];
+}
+
+// A link drawn along the aisles, so that it never runs under a block.
+function route(a: Pt, b: Pt, i: number) {
+  const o = ((i * 3) % 7 - 3) * 0.035, ly = a.y + (b.y >= a.y ? 0.5 : -0.5) + o, lx = b.x + (b.x >= a.x ? -0.5 : 0.5) + o;
+  const straight = a.y === b.y && Math.abs(a.x - b.x) <= 1, down = a.x === b.x && Math.abs(a.y - b.y) <= 1;
+  const pts: [number, number][] = straight || down ? [0, 0.25, 0.5, 0.75, 1].map((t) => [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t]) : [[a.x, a.y], [a.x, ly], [lx, ly], [lx, b.y], [b.x, b.y]];
+  let k = 4; while (k > 1 && Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]) < 0.01) k--;
+  const q = pts[k - 1], u = Math.hypot(b.x - q[0], b.y - q[1]) || 1, dx = (b.x - q[0]) / u, dy = (b.y - q[1]) / u, tip: [number, number] = [b.x - dx * 0.33, b.y - dy * 0.33];
+  const near = (p: [number, number], r: [number, number]): [number, number] => { const s = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1, m = Math.min(0.12, s / 2) / s; return [p[0] + (r[0] - p[0]) * m, p[1] + (r[1] - p[1]) * m]; };
+  const F = (p: [number, number]) => iso(p[0], p[1]).map(f1).join(' ');
+  let d = 'M' + F(pts[0]);
+  for (let j = 1; j < 4; j++) d += 'L' + F(near(pts[j], pts[j - 1])) + 'Q' + F(pts[j]) + ' ' + F(near(pts[j], pts[j + 1]));
+  d += 'L' + F(tip);
+  const w = 0.055, bk = [tip[0] - dx * 0.13, tip[1] - dy * 0.13];
+  return { d, head: D([iso(tip[0], tip[1]), iso(bk[0] - dy * w, bk[1] + dx * w), iso(bk[0] + dy * w, bk[1] - dx * w)]) };
 }
 
 export function MapView({ list, all, sel, open }: { list: Component[]; all: Component[]; sel: number | null; open: (id: number) => void }) {
@@ -50,15 +151,18 @@ export function MapView({ list, all, sel, open }: { list: Component[]; all: Comp
   const [box, setBox] = useState<[number, number]>([1000, 640]);
   const [cam, setCam] = useState<{ x: number; y: number; z: number } | null>(null);
   const [names, setNames] = useState(true);
+  const [paths, setPaths] = useState(true);
+  const edges = useMemo(() => edgesOf(all), [all]);
   const [hot, setHot] = useState<number | null>(null);
   const drag = useRef<{ x: number; y: number; c: { x: number; y: number; z: number }; on: boolean } | null>(null);
 
   useLayoutEffect(() => { const el = svg.current!, ro = new ResizeObserver(([e]) => setBox([e.contentRect.width, e.contentRect.height])); ro.observe(el); return () => ro.disconnect(); }, []);
   const [x0, y0, x1, y1] = useMemo(() => {
     const pts = zones.flatMap((z) => [iso(z.x, z.y), iso(z.x + z.w, z.y), iso(z.x, z.y + z.h + 0.5), iso(z.x + z.w, z.y + z.h + 0.5)]);
+    if (edges.length) pts.push(iso(NET.x - 0.4, NET.y), iso(NET.x, NET.y + 0.6));
     if (!pts.length) return [0, 0, 1, 1];
     return [Math.min(...pts.map((p) => p[0])) - 20, Math.min(...pts.map((p) => p[1])) - 80, Math.max(...pts.map((p) => p[0])) + 20, Math.max(...pts.map((p) => p[1])) + 30];
-  }, [zones]);
+  }, [zones, edges]);
   const W = box[0] - (sel ? Math.min(420, box[0] * 0.4) : 0), H = box[1] - 70;
   const fz = Math.max(0.05, Math.min(1.25, W / (x1 - x0), H / (y1 - y0)));
   const fit = { z: fz, x: W / 2 - fz * (x0 + x1) / 2, y: 40 + H / 2 - fz * (y0 + y1) / 2 }, c = cam ?? fit;
@@ -67,7 +171,11 @@ export function MapView({ list, all, sel, open }: { list: Component[]; all: Comp
   useEffect(() => { const el = svg.current!, h = (e: WheelEvent) => { e.preventDefault(); const r = el.getBoundingClientRect(); zref.current(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }; el.addEventListener('wheel', h, { passive: false }); return () => el.removeEventListener('wheel', h); }, []);
 
   const nodes = zones.flatMap((z) => z.items.map((n, i) => ({ n, x: z.x + (i % z.w) + 0.5, y: z.y + Math.floor(i / z.w) + 0.5 }))).sort((a, b) => a.x + a.y - b.x - b.y);
-  const showNames = names && c.z > 0.42, ls = Math.max(1, Math.min(2.4, 0.84 / c.z));
+  const at = new Map<number | 'net', Pt>(nodes.map(({ n, x, y }) => [n.id, { x, y }])); at.set('net', NET);
+  const foc = hot ?? sel;
+  const lit = (e: Edge) => foc !== null && (e.b === foc || e.a === foc || edges.some((f) => f.b === foc && f.a === e.b));
+  const risky = (e: Edge) => { const t = all.find((x) => x.id === e.b); return !!t && levelOf(t) < 2; };
+  const showNames = names && c.z > 0.85, ls = Math.max(1, Math.min(2.4, 0.84 / c.z));
   const key = (fn: () => void) => (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 
   return <section className="stage" aria-label="Carte des composants par emplacement">
@@ -83,9 +191,22 @@ export function MapView({ list, all, sel, open }: { list: Component[]; all: Comp
           return <g key={z.id}>
             <path fill="#07272c" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
             <path fill="#17525a" stroke="#4a9198" strokeWidth="1.5" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none"><text x="4" y="1" fontSize={Math.min(22, 13 / Math.min(1, c.z * 1.4))} fontWeight="700" fill="#e2f5f5">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="#b5d9da">{z.sub}</tspan></text></g>
+            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="#e2f5f5"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} /><text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, c.z * 1.4))} fontWeight="700" fill="#e2f5f5">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="#b5d9da">{z.sub}</tspan></text></g>
           </g>;
         })}
+        {paths && edges.map((e, i) => {
+          const a = at.get(e.a), b = at.get(e.b); if (!a || !b) return null;
+          const r = route(a, b, i), on = lit(e), hotL = on || (foc === null && risky(e)), dim = foc !== null && !on, col = hotL ? '#ffd23f' : '#7cc4c6';
+          return <g key={e.id} className="link" style={{ opacity: dim ? 0.15 : 1 }} pointerEvents="none">
+            <path d={r.d} fill="none" stroke={col} strokeOpacity=".45" strokeWidth={hotL ? 5 : 3} />
+            <path className="flow" d={r.d} fill="none" stroke={col} strokeWidth={hotL ? 3 : 2} />
+            <path d={r.head} fill={col} />
+          </g>;
+        })}
+        {edges.length > 0 && (() => { const p = iso(NET.x, NET.y); return <g pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1]}px)` }} aria-label="Internet">
+          <circle r="40" cy="-14" fill="#e9fbfa" /><g color="#0f434a"><Globe size={50} x={-25} y={-39} strokeWidth={1.6} /></g>
+          <rect x="-41" y="32" width="82" height="25" rx="8" fill="#e9fbfa" /><text y="49" textAnchor="middle" fontSize="14" fontWeight="700" fill="#10181c">Internet</text>
+        </g>; })()}
         {nodes.map(({ n, x, y }) => {
           const p = iso(x, y), on = sel === n.id, off = !shown.has(n.id);
           return <g key={n.id} className="node" role="button" tabIndex={off ? -1 : 0} aria-label={`${n.name}, ${LV[levelOf(n)].name}, ${total(n)} CVE`}
@@ -93,21 +214,26 @@ export function MapView({ list, all, sel, open }: { list: Component[]; all: Comp
             onPointerEnter={() => setHot(n.id)} onPointerLeave={() => setHot(null)}><Block c={n} on={on} /></g>;
         })}
         {nodes.map(({ n, x, y }) => {
-          const full = (showNames || hot === n.id || sel === n.id) && shown.has(n.id); if (!full) return null;
-          const p = iso(x, y), L = LV[levelOf(n)], cnt = total(n), w = n.name.length * 7.6 + (cnt ? 70 : 40);
+          if (!shown.has(n.id)) return null;
+          const k = levelOf(n), full = showNames || hot === n.id || sel === n.id;
+          if (!full && !(names && k < 2)) return null;
+          const p = iso(x, y), L = LV[k], cnt = total(n), name = n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name, w = name.length * 7.6 + (cnt ? 70 : 40);
           return <g key={n.id} pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1] + 46}px) scale(${ls})` }}>
-            <rect x={-w / 2} y="-29" width={w} height="29" rx="8" fill="#fff" stroke={sel === n.id ? '#ffd23f' : 'none'} strokeWidth="3" />
-            <rect x={-w / 2 + 4} y="-25" width="21" height="21" rx="6" fill={L.c} />
-            <text x={-w / 2 + 32} y="-10" fontSize="13.5" fontWeight="700" fill="#10181c">{n.name}</text>
-            {cnt > 0 && <><rect x={w / 2 - 38} y="-24" width="33" height="19" rx="6" fill="#e1eaeb" /><text x={w / 2 - 21.5} y="-10" textAnchor="middle" fontSize="12" fontWeight="700" fill="#10181c">{cnt > 999 ? Math.round(cnt / 100) / 10 + 'k' : cnt}</text></>}
+            {full ? <>
+              <rect x={-w / 2} y="-29" width={w} height="29" rx="8" fill="#fff" stroke={sel === n.id ? '#ffd23f' : 'none'} strokeWidth="3" />
+              <rect x={-w / 2 + 4} y="-25" width="21" height="21" rx="6" fill={L.c} /><g color={L.t}><L.i size={15} x={-w / 2 + 7} y={-22} aria-hidden="true" /></g>
+              <text x={-w / 2 + 32} y="-10" fontSize="13.5" fontWeight="700" fill="#10181c">{name}</text>
+              {cnt > 0 && <><rect x={w / 2 - 38} y="-24" width="33" height="19" rx="6" fill="#e1eaeb" /><text x={w / 2 - 21.5} y="-10" textAnchor="middle" fontSize="12" fontWeight="700" fill="#10181c">{cnt > 999 ? Math.round(cnt / 100) / 10 + 'k' : cnt}</text></>}
+            </> : <><rect x="-15" y="-30" width="30" height="30" rx="8" fill={L.c} stroke="#fff" strokeWidth="2" /><g color={L.t}><L.i size={18} x={-9} y={-24} aria-hidden="true" /></g></>}
           </g>;
         })}
       </g>
     </svg>
     <div className="tools" role="toolbar" aria-label="Outils de la carte">
       <button aria-pressed={names} onClick={() => setNames(!names)} title="Noms"><Tag size={18} aria-hidden="true" /><b>Noms</b></button>
+      <button aria-pressed={paths} onClick={() => setPaths(!paths)} title="Chemins depuis Internet"><Route size={18} aria-hidden="true" /><b>Chemins d’exposition</b></button>
     </div>
-    <div className="legend">{LV.map((l) => <span key={l.name}><i style={{ background: l.c }} />{l.name}</span>)}<span><Hourglass size={14} aria-hidden="true" />Fin de support</span></div>
+    <div className="legend">{LV.map((l) => <span key={l.name}><i style={{ background: l.c }} />{l.name}</span>)}<span><Hourglass size={14} aria-hidden="true" />Fin de support</span>{edges.length > 0 && <span><i className="ln y" />Chemin depuis Internet</span>}</div>
     <div className="dock">
       <button aria-label="Réduire" onClick={() => zoomAt(0.8)}><Minus size={18} /></button><span className="pct">{Math.round(c.z * 100)} %</span>
       <button aria-label="Agrandir" onClick={() => zoomAt(1.25)}><Plus size={18} /></button><button aria-label="Tout voir" title="Tout voir" onClick={() => setCam(null)}><Maximize size={18} /></button>
