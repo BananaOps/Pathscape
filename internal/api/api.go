@@ -58,7 +58,21 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 		list, err := s.ComponentFindings(r.Context(), id)
 		return a.decideFindings(list), err
 	}))
-	mux.HandleFunc("GET /api/v1/vulnerabilities", a.read(func(r *http.Request) (any, error) { return a.vulnerabilities(r.Context()) }))
+	mux.HandleFunc("GET /api/v1/vulnerabilities", func(w http.ResponseWriter, r *http.Request) {
+		a.read(func(r *http.Request) (any, error) {
+			f, err := vulnFilterOf(r.URL.Query())
+			if err != nil {
+				return nil, err
+			}
+			list, err := a.vulnerabilities(r.Context())
+			if err != nil {
+				return nil, err
+			}
+			list, total := f.apply(list)
+			w.Header().Set("X-Total-Count", strconv.Itoa(total))
+			return list, nil
+		})(w, r)
+	})
 	mux.HandleFunc("GET /api/v1/vulnerabilities/{id}/findings", a.read(func(r *http.Request) (any, error) {
 		list, err := s.Affected(r.Context(), strings.ToUpper(r.PathValue("id")))
 		return a.decideFindings(list), err
@@ -75,7 +89,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	// Browsers send the session cookie with every request: refuse changes
 	// that come from another site. Collectors and MCP clients send no such
 	// headers.
-	return http.NewCrossOriginProtection().Handler(mux)
+	return http.NewCrossOriginProtection().Handler(compress(mux))
 }
 
 type identityKey struct{}

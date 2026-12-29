@@ -77,7 +77,7 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `GET /api/v1/me` | Who is signed in, and with which roles |
 | `GET /api/v1/components` | Components, triage level, reasons and deadline, open vulnerabilities by severity and by level, last verification |
 | `GET /api/v1/components/{id}/findings` | Open findings of a component |
-| `GET /api/v1/vulnerabilities` | Open vulnerabilities, with triage level, KEV, EPSS, worst severity and the number of components they reach |
+| `GET /api/v1/vulnerabilities` | Open vulnerabilities, with triage level, KEV, EPSS, worst severity and the number of components they reach. Whole by default; `q`, `id`, `only` (`kev` or `fixable`), `limit` and `offset` narrow it, and `X-Total-Count` says how many match |
 | `GET /api/v1/vulnerabilities/{id}/findings` | Components affected by a CVE |
 | `GET /api/v1/products` | Declared products, with the state of their CVE lookup |
 | `POST /api/v1/products`, `PUT`, `DELETE /api/v1/products/{id}` | Declare, change or remove a product (roles ops, security, admin) |

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Hourglass, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
 import { api, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
-import { LV, LEVEL, SEVC, SEVN, levelOf, Pill, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
+import { LV, LEVEL, SEVI, SEVN, Err, Tabs, tabPanel, levelOf, Pill, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
 import { lookOf, type Icon } from './logos';
 
 function Logo({ i, size = 20 }: { i: Icon; size?: number }) {
@@ -22,11 +21,8 @@ const hours = (d?: string) => (d ? Number(/^(\d+)h/.exec(d)?.[1] ?? 0) : 0);
 export function ProductsView({ me, comps, rules, open, reload, goCve }: { me: Me; comps: Component[]; rules: Rules | null; open: (id: number) => void; reload: () => void; goCve: (id: string) => void }) {
   const [tab, setTab] = useState<'run' | 'decl'>('run');
   return <section className="page full">
-    <div className="ptabs" role="tablist">
-      <button role="tab" aria-selected={tab === 'run'} onClick={() => setTab('run')}><Layers size={17} aria-hidden="true" />En service</button>
-      <button role="tab" aria-selected={tab === 'decl'} onClick={() => setTab('decl')}><ClipboardList size={17} aria-hidden="true" />Déclarations</button>
-    </div>
-    {tab === 'run' ? <Inventory open={open} goCve={goCve} /> : <Declarations me={me} comps={comps} rules={rules} open={open} reload={reload} />}
+    <Tabs id="prod" label="Produits" className="ptabs" cur={tab} set={setTab} items={[['run', 'En service', Layers], ['decl', 'Déclarations', ClipboardList]]} />
+    <div {...tabPanel('prod', tab)}>{tab === 'run' ? <Inventory open={open} goCve={goCve} /> : <Declarations me={me} comps={comps} rules={rules} open={open} reload={reload} />}</div>
   </section>;
 }
 
@@ -45,23 +41,23 @@ function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: st
       <p className="muted">Les produits qui tournent chez vous : reconnus dans les images des clusters, ou déclarés. Pour chaque version : les composants qui la font tourner, ses CVE, et la version qui les corrige.</p>
       <label className="srch"><Search size={17} aria-hidden="true" /><input type="search" placeholder="Produit ou version" aria-label="Chercher un produit" value={q} onChange={(e) => setQ(e.target.value)} /></label>
     </div>
-    {err && <p className="err">{err}</p>}
+    {err && <Err>{err}</Err>}
     {!inv && !err && <p className="muted">Chargement…</p>}
     {inv && !list.length && <div className="card none"><p>{inv.length ? 'Aucun produit ne correspond.' : 'Aucun produit reconnu ni déclaré pour l’instant.'}</p></div>}
     <div className="inv">{list.map((p) => {
       const k = LEVEL[p.level] ?? 4, look = lookOf({ name: p.name, kind: p.recognized ? 'Deployment' : 'Product', versions: [p.product], products: [p.name] }), on = openP === p.product;
       const worst = p.versions.find((v) => v.cves.length) ?? p.versions[0];
       return <div key={p.product} className={'card ip' + (on ? ' on' : '')}>
-        <button className="iph" aria-expanded={on} onClick={() => setOpenP(on ? null : p.product)}>
+        <h2 className="ipt"><button className="iph" aria-expanded={on} onClick={() => setOpenP(on ? null : p.product)}>
           <span className="tile" style={{ width: 42, height: 42, background: LV[k].c, color: LV[k].t }}><Logo i={look.icon} size={22} /></span>
           <span className="ipn"><strong>{p.name}</strong><small>{p.product.split(':').slice(1).join(':')}{p.recognized ? ' · reconnu dans les images' : ''}{p.declared ? ' · déclaré' : ''}</small></span>
-          <span className="ipv">{p.versions.slice(0, 4).map((v) => <code key={v.version} className={v.cves.length || v.endOfSupport ? 'bad' : ''} title={v.endOfSupport ? 'Plus de support éditeur' : undefined}>{v.version}{v.endOfSupport ? ' ⌛' : ''}</code>)}{p.versions.length > 4 && <small>+{p.versions.length - 4}</small>}</span>
+          <span className="ipv">{p.versions.slice(0, 4).map((v) => <code key={v.version} className={v.cves.length || v.endOfSupport ? 'bad' : ''} title={v.endOfSupport ? 'Plus de support éditeur' : undefined}>{v.version}{v.endOfSupport && <Hourglass size={12} aria-label="plus de support éditeur" />}</code>)}{p.versions.length > 4 && <small>+{p.versions.length - 4}</small>}</span>
           <span className="ipc"><b>{p.components}</b><small>{p.components > 1 ? 'composants' : 'composant'}</small></span>
           <span className="ipc"><b>{p.cves}</b><small>CVE</small></span>
           <span>{p.cves ? <Pill k={k} /> : <span className="tag ok"><BadgeCheck size={14} aria-hidden="true" />À jour</span>}</span>
           <span className="ipf">{worst && worst.fix ? <><ArrowUpCircle size={16} aria-hidden="true" />{worst.version} → <b>{worst.fix}</b></> : worst && worst.unfixed ? <span className="muted">sans correctif</span> : null}</span>
           <ChevronDown size={18} aria-hidden="true" className="chev" />
-        </button>
+        </button></h2>
         {on && <div className="ipd">{p.versions.map((v) => <Version key={v.version} v={v} open={open} goCve={goCve} />)}</div>}
       </div>;
     })}</div>
@@ -71,20 +67,20 @@ function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: st
 function Version({ v, open, goCve }: { v: ProductVersion; open: (id: number) => void; goCve: (id: string) => void }) {
   const [all, setAll] = useState(false);
   const cves = all ? v.cves : v.cves.slice(0, 12);
-  return <div className="ver">
+  return <div className="pv">
     <h3><code>{v.version}</code><span className="muted">{pl(v.uses.length, 'composant', 'composants')} · {pl(v.cves.length, 'CVE', 'CVE')}</span></h3>
     <Support v={v} />
     {v.fix ? <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" /><span>Passer à <b>{v.fix}</b> ferme {pl(v.fixable, 'CVE', 'CVE')}{v.unfixed ? `, ${pl(v.unfixed, 'reste', 'restent')} sans correctif` : ''}.</span></p>
       : v.cves.length ? <p className="nt warn">Aucune version corrective connue pour ces CVE.</p> : <p className="nt ok">Aucune CVE connue pour cette version.</p>}
     <div className="uses">{v.uses.map((u) => <button key={u.id + u.source} onClick={() => open(u.id)} title={`${u.source} · ${u.location}`}><Box size={14} aria-hidden="true" />{u.name}<small>{u.location}{u.location ? ' · ' : ''}{u.source}</small>{u.exposure === 'exposed' && <Globe size={13} aria-label="exposé à Internet" />}</button>)}</div>
-    {v.cves.length > 0 && <div className="tb cves">
-      <div className="tr th"><span>CVE</span><span>Niveau</span><span>Sévérité</span><span>Exploitation</span><span>Corrigée en</span></div>
-      {cves.map((c) => <div key={c.id} className="tr">
-        <button className="nm" onClick={() => goCve(c.id)}><span><strong>{c.id}</strong><small>{c.title}</small></span></button>
-        <span><Pill k={LEVEL[c.level] ?? 4} /></span>
-        <span style={{ color: SEVC[c.severity] }}>{SEVN[c.severity]}{c.score != null ? ` · ${c.score}` : ''}</span>
-        <span>{c.kev ? <Kev /> : <span className="muted">EPSS {pct(c.epss)}</span>}</span>
-        <span>{c.fixed ? <code>{c.fixed}</code> : <span className="muted">aucun correctif</span>}</span>
+    {v.cves.length > 0 && <div className="tb cves" role="table" aria-label={`CVE de la version ${v.version}`}>
+      <div className="tr th" role="row">{['CVE', 'Niveau', 'Sévérité', 'Exploitation', 'Corrigée en'].map((n) => <span key={n} role="columnheader">{n}</span>)}</div>
+      {cves.map((c) => <div key={c.id} className="tr" role="row">
+        <span role="cell"><button className="nm" onClick={() => goCve(c.id)}><span><strong>{c.id}</strong><small>{c.title}</small></span></button></span>
+        <span role="cell"><Pill k={LEVEL[c.level] ?? 4} /></span>
+        <span role="cell" style={{ color: SEVI[c.severity] }}>{SEVN[c.severity]}{c.score != null ? ` · ${c.score}` : ''}</span>
+        <span role="cell">{c.kev ? <Kev /> : <span className="muted">EPSS {pct(c.epss)}</span>}</span>
+        <span role="cell">{c.fixed ? <code>{c.fixed}</code> : <span className="muted">aucun correctif</span>}</span>
       </div>)}
     </div>}
     {v.cves.length > 12 && <button className="lnk" onClick={() => setAll(!all)}>{all ? 'Réduire' : `Voir les ${v.cves.length} CVE`}</button>}
@@ -122,24 +118,24 @@ function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Compo
       <p className="muted">Ce qu’aucun scanner ne voit : équipements, pare-feu, bases managées, logiciels d’éditeur. Les CVE viennent de la NVD, pour la version déclarée.{maxAge > 0 && ` Une version non confirmée depuis ${Math.round(maxAge / 24)} jours redevient « non vérifiée ».`}</p>
       {can && <button className="btn" onClick={() => setEdit('new')}><Plus size={18} aria-hidden="true" />Déclarer un produit</button>}
     </div>
-    {err && <p className="err">{err}</p>}
+    {err && <Err>{err}</Err>}
     {!list && !err && <p className="muted">Chargement…</p>}
     {list && !list.length && <div className="card none"><p>Aucun produit déclaré.{can ? ' Commencez par ceux exposés à Internet : VPN, pare-feu, passerelles.' : ' Les rôles ops, security et admin peuvent en déclarer.'}</p></div>}
-    {list && list.length > 0 && <div className="card flush"><div className="tb prod">
-      <div className="tr th"><span>Produit</span><span>Version</span><span>Niveau</span><span>CVE ouvertes</span><span>État</span><span>Confirmé</span><span /></div>
+    {list && list.length > 0 && <div className="card flush"><div className="tb prod" role="table" aria-label="Produits déclarés">
+      <div className="tr th" role="row">{['Produit', 'Version', 'Niveau', 'CVE ouvertes', 'État', 'Confirmé'].map((n) => <span key={n} role="columnheader">{n}</span>)}<span role="columnheader"><span className="sr">Actions</span></span></div>
       {list.map((p) => {
         const c = p.componentId != null ? byId.get(p.componentId) : undefined, k = c ? levelOf(c) : 5;
         const stale = maxAge > 0 && (Date.now() - new Date(p.confirmedAt).getTime()) / 3600e3 > maxAge;
-        return <div key={p.id} className="tr">
-          <button className="nm" onClick={() => c && open(c.id)} disabled={!c}><span className="tile" style={{ width: 38, height: 38, background: LV[k].c, color: LV[k].t }}><Box size={20} aria-hidden="true" /></span><span><strong>{p.name}</strong><small>{p.vendor}:{p.product} · {PART[p.part]}{p.location ? ' · ' + p.location : ''}</small></span></button>
-          <span><code>{p.version}</code></span>
-          <span>{c ? <Pill k={k} /> : <span className="muted">en attente</span>}</span>
-          <span>{c ? <Bars c={c} /> : '–'}</span>
-          <span className="badges"><Expo x={p.exposure} />{p.endOfSupport && <Eol />}
+        return <div key={p.id} className="tr" role="row">
+          <span role="cell"><button className="nm" onClick={() => c && open(c.id)} disabled={!c}><span className="tile" style={{ width: 38, height: 38, background: LV[k].c, color: LV[k].t }}><Box size={20} aria-hidden="true" /></span><span><strong>{p.name}</strong><small>{p.vendor}:{p.product} · {PART[p.part]}{p.location ? ' · ' + p.location : ''}</small></span></button></span>
+          <span role="cell"><code>{p.version}</code></span>
+          <span role="cell">{c ? <Pill k={k} /> : <span className="muted">en attente</span>}</span>
+          <span role="cell">{c ? <Bars c={c} /> : '–'}</span>
+          <span role="cell" className="badges"><Expo x={p.exposure} />{p.endOfSupport && <Eol />}
             {p.nvdError ? <span className="tag warn" title={p.nvdError}><CircleAlert size={14} aria-hidden="true" />NVD en échec</span>
               : !p.nvdSuccess ? <span className="tag cyan"><Loader size={14} aria-hidden="true" />Recherche des CVE</span> : null}</span>
-          <span className={stale ? 'due late' : 'muted'} title={`par ${p.confirmedBy}`}>{stale ? 'à reconfirmer' : ago(p.confirmedAt)}</span>
-          <span className="acts">
+          <span role="cell" className={stale ? 'due late' : 'muted'} title={`par ${p.confirmedBy}`}>{stale ? 'à reconfirmer' : ago(p.confirmedAt)}</span>
+          <span role="cell" className="acts">
             {can && <button className="icb" title="Confirmer la version" aria-label={`Confirmer la version de ${p.name}`} onClick={() => act(() => products.confirm(p.id))}><BadgeCheck size={18} /></button>}
             {can && <button className="icb" title="Modifier" aria-label={`Modifier ${p.name}`} onClick={() => setEdit(p)}><Pencil size={18} /></button>}
             <button className="icb" title="Historique" aria-label={`Historique de ${p.name}`} onClick={() => setHist(p)}><History size={18} /></button>
@@ -148,21 +144,19 @@ function Declarations({ me, comps, rules, open, reload }: { me: Me; comps: Compo
         </div>;
       })}
     </div></div>}
-    <AnimatePresence>
       {edit && <Form key="f" init={edit === 'new' ? null : edit} close={() => setEdit(null)} saved={() => { setEdit(null); after(); }} />}
       {hist && <Histo key="h" p={hist} close={() => setHist(null)} />}
-    </AnimatePresence>
   </>;
 }
 
+// The browser's own dialog keeps the focus inside, closes on Escape and gives
+// the focus back.
 function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [close]);
-  return <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <motion.div className="card modal" role="dialog" aria-modal="true" aria-label={title} initial={{ y: 16 }} animate={{ y: 0 }} exit={{ y: 16 }}>
-      <div className="mh"><h2>{title}</h2><button className="icb" aria-label="Fermer" onClick={close}><X size={20} /></button></div>
-      {children}
-    </motion.div>
-  </motion.div>;
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { const d = ref.current!; d.showModal(); d.querySelector<HTMLElement>('input,select,textarea')?.focus(); return () => d.close(); }, []);
+  return <dialog ref={ref} className="modal" aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="mb"><div className="mh"><h2>{title}</h2><button type="button" className="icb" aria-label="Fermer" onClick={close}><X size={20} aria-hidden="true" /></button></div>{children}</div>
+  </dialog>;
 }
 
 function Form({ init, close, saved }: { init: Product | null; close: () => void; saved: () => void }) {
@@ -203,7 +197,7 @@ function Form({ init, close, saved }: { init: Product | null; close: () => void;
       </div>
       <label className="chk"><input type="checkbox" checked={v.endOfSupport} onChange={(e) => set('endOfSupport', e.target.checked)} />Plus de support de l’éditeur</label>
       <label>Notes<textarea rows={2} value={v.notes} onChange={(e) => set('notes', e.target.value)} /></label>
-      {err && <p className="err">{err}</p>}
+      {err && <Err>{err}</Err>}
       <div className="mf"><button type="button" className="btn sec" onClick={close}>Annuler</button><button className="btn" disabled={busy}>{init ? 'Enregistrer et confirmer' : 'Déclarer'}</button></div>
     </form>
   </Modal>;
@@ -218,7 +212,7 @@ function Histo({ p, close }: { p: Product; close: () => void }) {
   };
   return <Modal title={`Historique de ${p.name}`} close={close}>
     {!ev && <p className="muted">Chargement…</p>}
-    <ol className="hist">{ev?.map((e, i) => <li key={i}><strong>{ACTION[e.action]}</strong> par {e.name || e.subject}<small>{date(e.at)}, {ago(e.at)}</small>
+    <ol className="events">{ev?.map((e, i) => <li key={i}><strong>{ACTION[e.action]}</strong> par {e.name || e.subject}<small>{date(e.at)}, {ago(e.at)}</small>
       {diff(e).length > 0 && <ul>{diff(e).map((d) => <li key={d}><code>{d}</code></li>)}</ul>}</li>)}</ol>
     {ev && <p className="muted">{pl(ev.length, 'changement', 'changements')}, gardés même après suppression.</p>}
   </Modal>;

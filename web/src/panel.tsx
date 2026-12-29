@@ -1,11 +1,8 @@
 import { KINDS } from './map';
 import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History } from 'lucide-react';
 import { api, context, type Component, type ContextEvent, type Finding, type Link } from './api';
-import { LV, LEVEL, REASON, SEVC, EXPO, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
-
-const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
+import { LV, LEVEL, REASON, SEVI, EXPO, Err, Tabs, tabPanel, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
 
 // A fix closes every flaw of one package in one target: the unit of work.
 export interface Fix {
@@ -66,15 +63,12 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
 
   return <>
     <div className="top" style={{ background: L.c, color: L.t }}>
-      <span className="tile" style={{ width: 52, height: 52, background: 'rgba(255,255,255,.94)', color: '#10181c' }}><Box size={28} aria-hidden="true" /></span>
+      <span className="tile" style={{ width: 52, height: 52, background: 'rgba(255,255,255,.94)', color: 'var(--ink)' }}><Box size={28} aria-hidden="true" /></span>
       <div><h2>{c.name}</h2><p><I size={16} aria-hidden="true" />{L.name}{c.deadline && k < 4 ? ', ' : ''}{k < 4 && <Due iso={c.deadline} />}</p></div>
       <button className="icb" aria-label="Fermer le détail" onClick={close}><X size={20} /></button>
     </div>
-    <div className="tabs" role="tablist">
-      {([['sum', 'Résumé', FileText], ['fix', `Correctifs ${findings ? withFix.length : ''}`, Wrench]] as const).map(([id, name, Ic]) =>
-        <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Ic size={16} aria-hidden="true" />{name}{tab === id && <motion.i layoutId="ptab" transition={spring} />}</button>)}
-    </div>
-    <div className="body">
+    <Tabs id="ptab" label="Détail du composant" line cur={tab} set={setTab} items={[['sum', 'Résumé', FileText], ['fix', `Correctifs ${findings ? withFix.length : ''}`, Wrench]]} />
+    <div className="body" {...tabPanel('ptab', tab)}>
       {tab === 'sum' && <>
         <div className="badges">{c.kev > 0 && <Kev n={c.kev} />}<Expo x={c.exposure} />{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}</div>
         {urgentFix.length > 0 && <button className="nt act" onClick={() => setTab('fix')}><Flame size={16} aria-hidden="true" /><span><b>{pl(urgentFix.length, 'correctif à passer en priorité', 'correctifs à passer en priorité')}</b> : {urgentFix.slice(0, 3).map((f) => `${f.pkg} ${f.fixed}`).join(', ')}{urgentFix.length > 3 ? '…' : ''}</span></button>}
@@ -107,15 +101,15 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
         {c.endOfSupport && <p className="nt warn">Le système de base n’est plus supporté : plus aucun correctif ne sortira pour lui.</p>}
       </>}
       {tab === 'fix' && <>
-        {err && <p className="err">{err}</p>}
+        {err && <Err>{err}</Err>}
         {!findings && !err && <p className="muted">Chargement…</p>}
         {findings && !fixes.length && <p className="muted">{c.verified ? 'Aucune faille ouverte.' : 'Aucun scan de la version en service : impossible de dire s’il y a des failles.'}</p>}
-        {fixes.slice(0, more).map((f) => <div key={f.key} className="fix" style={{ borderLeftColor: LV[f.k].c }}>
+        {fixes.slice(0, more).map((f) => <div key={f.key} className="fix">
           <div className="fh"><Pill k={f.k} />{f.kev > 0 && <Kev n={f.kev} />}<span className="muted">{f.target}</span></div>
           <strong>{f.pkg}</strong>
           <p className="ex">{f.fixed ? <><Wrench size={15} aria-hidden="true" />{f.installed} → {f.fixed}</> : <><CircleSlash size={15} aria-hidden="true" />{f.installed}, aucun correctif</>}</p>
           <p className="muted">{f.fixed ? `Ferme ${pl(f.findings.length, 'CVE', 'CVE')}` : pl(f.findings.length, 'CVE sans correctif', 'CVE sans correctif')}{f.epss >= 0.01 ? ` · EPSS max. ${pct(f.epss)}` : ''}{f.deadline && f.k < 3 ? ' · ' : ''}{f.k < 3 && <Due iso={f.deadline} />}</p>
-          <div className="cves">{f.findings.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: SEVC[x.severity] === '#84949c' ? '#3d4b52' : SEVC[x.severity] }} title={x.title}>{x.kev && <Flame size={12} aria-label="exploitée" />}{x.vulnerability}</button>)}{f.findings.length > 8 && <span className="more">+{f.findings.length - 8}</span>}</div>
+          <div className="cves">{f.findings.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: SEVI[x.severity] }} title={x.title}>{x.kev && <Flame size={12} aria-label="exploitée" />}{x.vulnerability}</button>)}{f.findings.length > 8 && <span className="more">+{f.findings.length - 8}</span>}</div>
         </div>)}
         {fixes.length > more && <button className="btn sec" onClick={() => setMore(more + 40)}>Afficher plus ({fixes.length - more})</button>}
       </>}
@@ -147,7 +141,7 @@ function Ctx({ c, canWrite, reload }: { c: Component; canWrite: boolean; reload?
       </form>
     </div> : <p className="muted">{c.businessCritical ? 'Critique pour l’activité.' : 'Pas marqué critique.'} Les rôles ops, security et admin peuvent le changer.</p>}
     {c.businessCritical && <p className="muted small">Un composant critique est trié comme un composant exposé.</p>}
-    {err && <p className="err">{err}</p>}
+    {err && <Err>{err}</Err>}
     <button className="lnk" onClick={showHist}><History size={14} aria-hidden="true" /> {hist ? 'Masquer l’historique' : 'Historique du contexte'}</button>
     {hist && (hist.length ? <ul className="hist">{hist.map((h, i) => <li key={i}><b>{h.name}</b>{h.via === 'mcp' && <span className="tag cyan">via MCP</span>} · {ago(h.at)} : {describe(h)}</li>)}</ul> : <p className="muted">Aucun changement.</p>)}
   </>;

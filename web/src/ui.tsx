@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import type { LucideIcon } from 'lucide-react';
 import { CalendarClock, CheckCircle2, CircleHelp, Eye, Flame, TriangleAlert, Hourglass, Skull, Globe, Lock } from 'lucide-react';
 import type { Component, Exposure, Level, Severity } from './api';
@@ -17,13 +19,16 @@ export interface Lv {
   i: LucideIcon;
 }
 
+// The colors are in styles.css, one set of variables for each level.
+const colors = (n: string) => ({ c: `var(--${n})`, t: `var(--${n}-t)`, top: `var(--${n}-top)`, l: `var(--${n}-l)`, r: `var(--${n}-r)`, bg: `var(--${n}-bg)`, ink: `var(--${n}-ink)` });
+
 export const LV: Lv[] = [
-  { name: 'Urgence', due: 'sous 72 h', c: '#d92b20', t: '#fff', top: '#f4503f', l: '#c4261b', r: '#8f1610', bg: '#fde6e3', ink: '#9c1a11', i: Flame },
-  { name: 'Prioritaire', due: 'sous 14 jours', c: '#f5a02a', t: '#1b1406', top: '#ffb545', l: '#e58d12', r: '#a96203', bg: '#fff0d6', ink: '#7a4700', i: TriangleAlert },
-  { name: 'Planifié', due: 'au prochain cycle', c: '#3a6fe6', t: '#fff', top: '#6090fb', l: '#3f6fdc', r: '#2648a0', bg: '#e4ecff', ink: '#2348a6', i: CalendarClock },
-  { name: 'Suivi', due: 'sans correctif, à surveiller', c: '#84949c', t: '#10181c', top: '#b3c1c7', l: '#84949c', r: '#5d6c74', bg: '#e6ebed', ink: '#3d4b52', i: Eye },
-  { name: 'Rien à faire', due: 'aucune faille ouverte', c: '#cfdadd', t: '#10181c', top: '#f0f6f7', l: '#c3d0d3', r: '#93a4a9', bg: '#edf3f3', ink: '#3d4b52', i: CheckCircle2 },
-  { name: 'Non vérifié', due: 'version en service jamais scannée', c: '#7fb9bd', t: '#10181c', top: '#a5d6d8', l: '#78b1b5', r: '#4d8489', bg: '#def0f0', ink: '#1d5a5f', i: CircleHelp },
+  { name: 'Urgence', due: 'sous 72 h', ...colors('urgent'), i: Flame },
+  { name: 'Prioritaire', due: 'sous 14 jours', ...colors('high'), i: TriangleAlert },
+  { name: 'Planifié', due: 'au prochain cycle', ...colors('planned'), i: CalendarClock },
+  { name: 'Suivi', due: 'sans correctif, à surveiller', ...colors('watch'), i: Eye },
+  { name: 'Rien à faire', due: 'aucune faille ouverte', ...colors('none'), i: CheckCircle2 },
+  { name: 'Non vérifié', due: 'version en service jamais scannée', ...colors('unverified'), i: CircleHelp },
 ];
 
 export const LEVEL: Record<Level, number> = { urgent: 0, high: 1, planned: 2, watch: 3, none: 4 };
@@ -35,7 +40,10 @@ export const levelOf = (c: Component): number => {
 
 // Severity stays visible, but it no longer decides.
 export const SEVN: Record<Severity, string> = { CRITICAL: 'critique', HIGH: 'élevée', MEDIUM: 'moyenne', LOW: 'faible', UNKNOWN: 'inconnue' };
-export const SEVC: Record<Severity, string> = { CRITICAL: '#d92b20', HIGH: '#f5a02a', MEDIUM: '#3a6fe6', LOW: '#84949c', UNKNOWN: '#84949c' };
+export const SEVC: Record<Severity, string> = { CRITICAL: 'var(--urgent)', HIGH: 'var(--high)', MEDIUM: 'var(--planned)', LOW: 'var(--watch)', UNKNOWN: 'var(--watch)' };
+
+// The same colors as text, dark enough to read on a light background.
+export const SEVI: Record<Severity, string> = { CRITICAL: 'var(--urgent-ink)', HIGH: 'var(--high-ink)', MEDIUM: 'var(--planned-ink)', LOW: 'var(--watch-ink)', UNKNOWN: 'var(--watch-ink)' };
 
 export const REASON: Record<string, string> = {
   kev: 'Exploitée (catalogue KEV)',
@@ -108,4 +116,30 @@ export function Bars({ c }: { c: Component }) {
     <span className="bar">{parts.map((v, k) => v > 0 && <i key={k} style={{ flexGrow: Math.max(v, n / 60), background: LV[k].c }} />)}</span>
     <b>{n.toLocaleString('fr-FR')}</b>
   </span>;
+}
+
+// An error that appears is also read aloud.
+export const Err = ({ children, bar }: { children: React.ReactNode; bar?: boolean }) => <p className={'err' + (bar ? ' bar' : '')} role="alert">{children}</p>;
+
+// Tabs: arrows move between them, and only the current one is in the order
+// of the Tab key. The content is a tabpanel with tabPanel(id, cur).
+export function Tabs<T extends string>({ id, label, items, cur, set, className = 'tabs', line }: { id: string; label: string; items: readonly (readonly [T, string, LucideIcon])[]; cur: T; set: (t: T) => void; className?: string; line?: boolean }) {
+  const move = (e: React.KeyboardEvent) => {
+    const i = items.findIndex((x) => x[0] === cur), n = items.length;
+    const j = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault(); set(items[j][0]); document.getElementById(`${id}-${items[j][0]}`)?.focus();
+  };
+  return <div className={className} role="tablist" aria-label={label} onKeyDown={move}>
+    {items.map(([k, name, I]) => <button key={k} id={`${id}-${k}`} role="tab" aria-selected={cur === k} aria-controls={`${id}-panel`} tabIndex={cur === k ? 0 : -1} onClick={() => set(k)}>
+      <I size={16} aria-hidden="true" />{name}{line && cur === k && <motion.i layoutId={`${id}-line`} transition={{ type: 'spring', stiffness: 220, damping: 28 }} />}</button>)}
+  </div>;
+}
+export const tabPanel = (id: string, cur: string) => ({ id: `${id}-panel`, role: 'tabpanel', 'aria-labelledby': `${id}-${cur}` });
+
+// The value once typing pauses, so that each key does not ask the server.
+export function useSettled<T>(v: T, ms = 250): T {
+  const [x, setX] = useState(v);
+  useEffect(() => { const t = setTimeout(() => setX(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return x;
 }

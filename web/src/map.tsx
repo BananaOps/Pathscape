@@ -105,18 +105,18 @@ function Shape3D({ shape, k, i }: { shape: Shape; k: number; i: Icon }) {
   if (shape === 'srv') return <g>
     <Cube s={0.21} h={h} c={c} />
     {[8, 21, 34].map((y) => <g key={y}>
-      <path d={D([Q(-0.17, 0.21, y), Q(0.17, 0.21, y), Q(0.17, 0.21, y + 9), Q(-0.17, 0.21, y + 9)])} fill="#04191c" fillOpacity=".38" />
-      <path d={D([Q(0.07, 0.21, y + 3), Q(0.13, 0.21, y + 3), Q(0.13, 0.21, y + 6), Q(0.07, 0.21, y + 6)])} fill={y === 34 && k < 2 ? '#ffd23f' : '#b9ffe6'} />
+      <path d={D([Q(-0.17, 0.21, y), Q(0.17, 0.21, y), Q(0.17, 0.21, y + 9), Q(-0.17, 0.21, y + 9)])} fill="var(--map-slit)" fillOpacity=".38" />
+      <path d={D([Q(0.07, 0.21, y + 3), Q(0.13, 0.21, y + 3), Q(0.13, 0.21, y + 6), Q(0.07, 0.21, y + 6)])} fill={y === 34 && k < 2 ? 'var(--sun)' : 'var(--map-led)'} />
     </g>)}
     <Logo i={i} h={h} c={ink} size={28} />
   </g>;
   if (shape === 'net') return <g>
     <Cube s={0.27} h={h} c={c} />
-    {[-0.18, -0.06, 0.06, 0.18].map((x) => <path key={x} d={D([Q(x - 0.035, 0.27, 8), Q(x + 0.035, 0.27, 8), Q(x + 0.035, 0.27, 16), Q(x - 0.035, 0.27, 16)])} fill="#04191c" fillOpacity=".5" />)}
+    {[-0.18, -0.06, 0.06, 0.18].map((x) => <path key={x} d={D([Q(x - 0.035, 0.27, 8), Q(x + 0.035, 0.27, 8), Q(x + 0.035, 0.27, 16), Q(x - 0.035, 0.27, 16)])} fill="var(--map-slit)" fillOpacity=".5" />)}
     <Logo i={i} h={h} c={ink} size={34} />
   </g>;
   if (shape === 'id') return <g>
-    <Cube s={0.25} h={11} c={c} /><Cube s={0.19} h={5} z={11} c={{ l: '#0b2f35', r: '#08262b', top: '#0b2f35' }} /><Cube s={0.25} h={20} z={16} c={c} />
+    <Cube s={0.25} h={11} c={c} /><Cube s={0.19} h={5} z={11} c={{ l: 'var(--map-band)', r: 'var(--map-band-side)', top: 'var(--map-band)' }} /><Cube s={0.25} h={20} z={16} c={c} />
     <Logo i={i} h={h} c={ink} />
   </g>;
   return <g>
@@ -129,11 +129,11 @@ function Shape3D({ shape, k, i }: { shape: Shape; k: number; i: Icon }) {
 function Block({ c, on }: { c: Component; on: boolean }) {
   const k = levelOf(c), L = LV[k], look = lookOf(c), h = HT[look.shape];
   return <g>
-    <path d={D([Q(-0.38, -0.38, 0), Q(0.38, -0.38, 0), Q(0.38, 0.38, 0), Q(-0.38, 0.38, 0)])} fill={on ? '#ffd23f' : '#0c383e'} fillOpacity={on ? 0.95 : 0.55}
+    <path d={D([Q(-0.38, -0.38, 0), Q(0.38, -0.38, 0), Q(0.38, 0.38, 0), Q(-0.38, 0.38, 0)])} fill={on ? 'var(--sun)' : 'var(--map-pad)'} fillOpacity={on ? 0.95 : 0.55}
       stroke={on ? '#fff' : L.top} strokeWidth={k < 2 || on ? 2.5 : 1} strokeDasharray={k === 5 ? '6 5' : undefined} />
     {k === 0 && <ellipse className="ping" rx="56" ry="32" fill="none" stroke={L.top} strokeWidth="2.5" />}
     <Shape3D shape={look.shape} k={k} i={look.icon} />
-    {c.endOfSupport && <g transform={`translate(34 ${-h - 2})`}><circle r="11" fill="#10181c" /><Hourglass size={13} x={-6.5} y={-6.5} color="#ffd23f" /></g>}
+    {c.endOfSupport && <g transform={`translate(34 ${-h - 2})`}><circle r="11" fill="var(--ink)" /><Hourglass size={13} x={-6.5} y={-6.5} color="var(--sun)" /></g>}
   </g>;
 }
 
@@ -271,31 +271,31 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
   const key = (fn: () => void) => (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 
   return <section className="stage" aria-label="Carte des composants par emplacement">
-    <svg ref={svg} className={drag.current?.on ? 'moving' : ''}
+    <svg ref={svg} role="group" aria-label="Carte" className={drag.current?.on ? 'moving' : ''}
       onPointerDown={(e) => { if (!e.button) drag.current = { x: e.clientX, y: e.clientY, c, on: false }; }}
       onPointerMove={(e) => { const s = drag.current; if (!s) return; const dx = e.clientX - s.x, dy = e.clientY - s.y; if (!s.on && Math.abs(dx) + Math.abs(dy) < 6) return; if (!s.on) { s.on = true; svg.current!.setPointerCapture(e.pointerId); } setCam({ z: s.c.z, x: s.c.x + dx, y: s.c.y + dy }); }}
       onPointerUp={() => { const s = drag.current; drag.current = null; if (s?.on) { const block = (ev: Event) => { ev.stopPropagation(); }; window.addEventListener('click', block, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', block, { capture: true }), 0); } }}>
-      <defs><pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#3c7f86" /></pattern></defs>
+      <defs><pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="var(--map-dot)" /></pattern></defs>
       <rect width="100%" height="100%" fill="url(#dots)" pointerEvents="none" />
       <g style={{ transform: `translate(${c.x}px,${c.y}px) scale(${c.z})` }}>
         {regions.length > 1 && regions.map((r) => {
           const a = iso(r.x, r.y), b = iso(r.x + r.w, r.y), d = iso(r.x + r.w, r.y + r.h), e = iso(r.x, r.y + r.h), q = 22, t = iso(r.x + 0.3, r.y + 0.35);
           return <g key={r.name} pointerEvents="none">
-            <path fill="#041b1f" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
-            <path fill="#0b3439" stroke="#2e737a" strokeWidth="2" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 -.5 .866 .5 ${t[0]} ${t[1]})`} color="#ffd23f"><Ico i={r.name === 'declared' ? Package : kubernetesLogo} size={30} y={-24} /><text x="40" y="0" fontSize={Math.min(90, 22 / c.z)} fontWeight="800" fill="#e9fbfa">{r.name}</text></g>
+            <path fill="var(--map-plate-side)" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
+            <path fill="var(--map-plate)" stroke="var(--map-plate-line)" strokeWidth="2" d={D([a, b, d, e])} />
+            <g transform={`matrix(.866 -.5 .866 .5 ${t[0]} ${t[1]})`} color="var(--sun)"><Ico i={r.name === 'declared' ? Package : kubernetesLogo} size={30} y={-24} /><text x="40" y="0" fontSize={Math.min(90, 22 / c.z)} fontWeight="800" fill="var(--map-ink)">{r.name}</text></g>
           </g>;
         })}
         {zones.map((z) => {
           const h = z.h + 0.5, a = iso(z.x, z.y), b = iso(z.x + z.w, z.y), d = iso(z.x + z.w, z.y + h), e = iso(z.x, z.y + h), q = 14, t = iso(z.x + 0.12, z.y + z.h + 0.36);
           return <g key={z.id}>
-            <path fill="#07272c" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
-            <path fill="#17525a" stroke="#4a9198" strokeWidth="1.5" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="#e2f5f5"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} />{!compact && <text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, c.z * 1.4))} fontWeight="700" fill="#e2f5f5">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="#b5d9da">{z.sub}</tspan></text>}</g>
+            <path fill="var(--map-zone-side)" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
+            <path fill="var(--map-zone)" stroke="var(--map-zone-line)" strokeWidth="1.5" d={D([a, b, d, e])} />
+            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="var(--map-ink)"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} />{!compact && <text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, c.z * 1.4))} fontWeight="700" fill="var(--map-ink)">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="var(--map-ink-soft)">{z.sub}</tspan></text>}</g>
           </g>;
         })}
         {paths && compact && zedges.map((e, i) => {
-          const r = route(e.a, e.b, i), col = e.risk ? '#ffd23f' : '#7cc4c6';
+          const r = route(e.a, e.b, i), col = e.risk ? 'var(--sun)' : 'var(--map-path)';
           return <g key={e.id} className="link" pointerEvents="none">
             <path d={r.d} fill="none" stroke={col} strokeOpacity=".45" strokeWidth={e.risk ? 7 : 4} />
             <path className="flow" d={r.d} fill="none" stroke={col} strokeWidth={e.risk ? 4 : 3} />
@@ -304,7 +304,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
         })}
         {paths && !compact && edges.map((e, i) => {
           const a = at.get(e.a), b = at.get(e.b); if (!a || !b) return null;
-          const r = route(a, b, i), on = lit(e), hotL = on || (foc === null && risky(e)), dim = foc !== null && !on, col = hotL ? '#ffd23f' : '#7cc4c6';
+          const r = route(a, b, i), on = lit(e), hotL = on || (foc === null && risky(e)), dim = foc !== null && !on, col = hotL ? 'var(--sun)' : 'var(--map-path)';
           return <g key={e.id} className="link" style={{ opacity: dim ? 0.15 : 1 }} pointerEvents="none">
             <path d={r.d} fill="none" stroke={col} strokeOpacity=".45" strokeWidth={hotL ? 5 : 3} />
             <path className="flow" d={r.d} fill="none" stroke={col} strokeWidth={hotL ? 3 : 2} />
@@ -312,8 +312,8 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
           </g>;
         })}
         {edges.length > 0 && (() => { const p = iso(NET.x, NET.y); return <g pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1]}px) scale(${compact ? Math.min(4, 0.45 / c.z) : 1})` }} aria-label="Internet">
-          <circle r="40" cy="-14" fill="#e9fbfa" /><g color="#0f434a"><Globe size={50} x={-25} y={-39} strokeWidth={1.6} /></g>
-          <rect x="-41" y="32" width="82" height="25" rx="8" fill="#e9fbfa" /><text y="49" textAnchor="middle" fontSize="14" fontWeight="700" fill="#10181c">Internet</text>
+          <circle r="40" cy="-14" fill="var(--map-ink)" /><g color="var(--pet)"><Globe size={50} x={-25} y={-39} strokeWidth={1.6} /></g>
+          <rect x="-41" y="32" width="82" height="25" rx="8" fill="var(--map-ink)" /><text y="49" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--ink)">Internet</text>
         </g>; })()}
         {compact && piles.map(({ z, items, k, hot: urgent, at: m }) => {
           const tag = names && (k === 0 || hotZone === z.id), badge = names && !tag && k === 1, sc = Math.min(5, 0.7 / c.z);
@@ -329,8 +329,8 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
             {tag && <g style={{ transform: `translate(0px,${s2 * 160 + 30}px) scale(${sc})` }} pointerEvents="none">
               <rect x={-w / 2} y="-34" width={w} height="34" rx="9" fill="#fff" />
               <rect x={-w / 2 + 5} y="-29" width="24" height="24" rx="7" fill={L.c} /><g color={L.t}><L.i size={16} x={-w / 2 + 9} y={-25} aria-hidden="true" /></g>
-              <text x={-w / 2 + 38} y="-12" fontSize="16" fontWeight="700" fill="#10181c">{label}<tspan dx="8" fontWeight="500" fontSize="13" fill="#56666d">{items.length} comp.</tspan></text>
-              {urgent > 0 && <><rect x={w / 2 - 38} y="-28" width="32" height="22" rx="7" fill={LV[k < 2 ? k : 1].c} /><text x={w / 2 - 22} y="-12" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff">{urgent}</text></>}
+              <text x={-w / 2 + 38} y="-12" fontSize="16" fontWeight="700" fill="var(--ink)">{label}<tspan dx="8" fontWeight="500" fontSize="13" fill="var(--mut)">{items.length} comp.</tspan></text>
+              {urgent > 0 && <><rect x={w / 2 - 38} y="-28" width="32" height="22" rx="7" fill={LV[k < 2 ? k : 1].c} /><text x={w / 2 - 22} y="-12" textAnchor="middle" fontSize="13" fontWeight="700" fill={LV[k < 2 ? k : 1].t}>{urgent}</text></>}
             </g>}
           </g>;
         })}
@@ -342,7 +342,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
         })}
         {!compact && drawn.map((l, i) => {
           const a = at.get(l.from), b = at.get(l.to); if (!a || !b) return null;
-          const r = lift(route(a, b, i + 50)), on = selLink === l.id || foc === l.from || foc === l.to, risk = reach.has(l.from), col = selLink === l.id ? '#fff' : stale(l) ? '#9fb0b5' : risk ? '#ffd23f' : '#a9dfe1';
+          const r = lift(route(a, b, i + 50)), on = selLink === l.id || foc === l.from || foc === l.to, risk = reach.has(l.from), col = selLink === l.id ? '#fff' : stale(l) ? 'var(--map-stale)' : risk ? 'var(--sun)' : 'var(--map-link)';
           const dim = foc !== null && !on;
           return <g key={'l' + l.id} className="link" role="button" tabIndex={0} aria-label={`Liaison ${name(l.from)} vers ${name(l.to)}, ${KINDS[l.kind]}`} style={{ opacity: dim ? 0.15 : 1 }} transform={r.t}
             onClick={(ev) => { ev.stopPropagation(); setSelLink(l.id); }} onKeyDown={key(() => setSelLink(l.id))}>
@@ -353,7 +353,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
           </g>;
         })}
         {linkFrom !== null && linkFrom !== '?' && (() => { const a = at.get(linkFrom); if (!a) return null; const p = iso(a.x, a.y);
-          return <ellipse cx={p[0]} cy={p[1]} rx="62" ry="36" fill="none" stroke="#ffd23f" strokeWidth="4" strokeDasharray="10 6" pointerEvents="none" />; })()}
+          return <ellipse cx={p[0]} cy={p[1]} rx="62" ry="36" fill="none" stroke="var(--sun)" strokeWidth="4" strokeDasharray="10 6" pointerEvents="none" />; })()}
         {!compact && nodes.map(({ n, x, y }) => {
           if (!shown.has(n.id)) return null;
           const k = levelOf(n), full = showNames || hot === n.id || sel === n.id;
@@ -361,10 +361,10 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
           const p = iso(x, y), L = LV[k], cnt = total(n), name = n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name, w = name.length * 7.6 + (cnt ? 70 : 40);
           return <g key={n.id} pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1] + 46}px) scale(${ls})` }}>
             {full ? <>
-              <rect x={-w / 2} y="-29" width={w} height="29" rx="8" fill="#fff" stroke={sel === n.id ? '#ffd23f' : 'none'} strokeWidth="3" />
+              <rect x={-w / 2} y="-29" width={w} height="29" rx="8" fill="#fff" stroke={sel === n.id ? 'var(--sun)' : 'none'} strokeWidth="3" />
               <rect x={-w / 2 + 4} y="-25" width="21" height="21" rx="6" fill={L.c} /><g color={L.t}><L.i size={15} x={-w / 2 + 7} y={-22} aria-hidden="true" /></g>
-              <text x={-w / 2 + 32} y="-10" fontSize="13.5" fontWeight="700" fill="#10181c">{name}</text>
-              {cnt > 0 && <><rect x={w / 2 - 38} y="-24" width="33" height="19" rx="6" fill="#e1eaeb" /><text x={w / 2 - 21.5} y="-10" textAnchor="middle" fontSize="12" fontWeight="700" fill="#10181c">{cnt > 999 ? Math.round(cnt / 100) / 10 + 'k' : cnt}</text></>}
+              <text x={-w / 2 + 32} y="-10" fontSize="13.5" fontWeight="700" fill="var(--ink)">{name}</text>
+              {cnt > 0 && <><rect x={w / 2 - 38} y="-24" width="33" height="19" rx="6" fill="var(--track)" /><text x={w / 2 - 21.5} y="-10" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--ink)">{cnt > 999 ? Math.round(cnt / 100) / 10 + 'k' : cnt}</text></>}
             </> : <><rect x="-15" y="-30" width="30" height="30" rx="8" fill={L.c} stroke="#fff" strokeWidth="2" /><g color={L.t}><L.i size={18} x={-9} y={-24} aria-hidden="true" /></g></>}
           </g>;
         })}

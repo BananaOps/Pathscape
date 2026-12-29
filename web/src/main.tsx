@@ -4,7 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
 import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck } from 'lucide-react';
 import { api, auth, links as linksApi, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
-import { LV, levelOf, Tile } from './ui';
+import { LV, levelOf, Tile, Err, useSettled } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
 import { ProductsView } from './products';
@@ -46,21 +46,27 @@ function Login({ done }: { done: (m: Me) => void }) {
       <label>Jeton de lecture<input type="password" autoComplete="current-password" value={t} onChange={(e) => setT(e.target.value)} autoFocus={!cfg.sso} required /></label>
       <button className={'btn' + (cfg.sso ? ' sec' : '')} disabled={busy || !t.trim()}><KeyRound size={18} aria-hidden="true" />Entrer</button>
     </>}
-    {err && <p className="err">{err}</p>}
+    {err && <Err>{err}</Err>}
   </form></div>;
 }
 
-function GlobalSearch({ list, vulns, open, cve }: { list: Component[]; vulns: Vulnerability[] | null; open: (id: number) => void; cve: (id: string) => void }) {
+function GlobalSearch({ list, open, cve }: { list: Component[]; open: (id: number) => void; cve: (id: string) => void }) {
   const [q, setQ] = useState(''), [on, setOn] = useState(false), box = useRef<HTMLDivElement>(null), s = q.trim().toLowerCase();
   const cs = s ? list.filter((c) => `${c.name} ${c.location} ${c.versions.join(' ')}`.toLowerCase().includes(s)).slice(0, 6) : [];
-  const vs = s && vulns ? vulns.filter((v) => `${v.id} ${v.title}`.toLowerCase().includes(s)).slice(0, 5) : [];
+  const asked = useSettled(s), [vs, setVs] = useState<Vulnerability[]>([]), [done, setDone] = useState('');
+  useEffect(() => {
+    let live = true;
+    if (asked.length < 2) { setVs([]); setDone(asked); return; }
+    api.vulnerabilities({ q: asked, limit: 5 }).then((p) => p.list, () => []).then((l) => { if (live) { setVs(l); setDone(asked); } });
+    return () => { live = false; };
+  }, [asked]);
   const go = (f: () => void) => { f(); setQ(''); setOn(false); };
   return <div className="gs" ref={box} onBlur={(e) => { if (!box.current!.contains(e.relatedTarget as Node)) setOn(false); }} onKeyDown={(e) => { if (e.key === 'Escape') setOn(false); }}>
     <label className="srch"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Rechercher un composant ou une CVE" placeholder="Composant, image ou CVE" value={q} onFocus={() => setOn(true)} onChange={(e) => { setQ(e.target.value); setOn(true); }} /></label>
     {on && s && <div className="res">
       {cs.map((c) => <button key={c.id} onClick={() => go(() => open(c.id))}><Tile k={levelOf(c)} icon={Box} size={32} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span></button>)}
-      {vs.map((v) => <button key={v.id} onClick={() => go(() => cve(v.id))}><span className="tile" style={{ width: 32, height: 32, background: '#e6ebed' }}><Bug size={18} aria-hidden="true" /></span><span><strong>{v.title || v.id}</strong><small>{v.id}</small></span></button>)}
-      {!cs.length && !vs.length && <p>Aucun résultat</p>}
+      {vs.map((v) => <button key={v.id} onClick={() => go(() => cve(v.id))}><span className="tile" style={{ width: 32, height: 32, background: 'var(--watch-bg)' }}><Bug size={18} aria-hidden="true" /></span><span><strong>{v.title || v.id}</strong><small>{v.id}</small></span></button>)}
+      {!cs.length && !vs.length && <p role="status">{done === s ? 'Aucun résultat' : 'Recherche…'}</p>}
     </div>}
   </div>;
 }
@@ -77,7 +83,9 @@ function App() {
   };
   const [route, setRoute] = useState(readHash);
   const [comps, setComps] = useState<Component[] | null>(null);
-  const [vulns, setVulns] = useState<Vulnerability[] | null>(null);
+  const [cves, setCves] = useState<number | null>(null);
+  // Grows at each load, so that a view reads its own data again.
+  const [rev, setRev] = useState(0);
   const [sources, setSources] = useState<Source[]>([]);
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [rules, setRules] = useState<Rules | null>(null);
@@ -94,7 +102,8 @@ function App() {
     try {
       const [c, s] = await Promise.all([api.components(), api.sources()]);
       setComps(c); setSources(s);
-      api.vulnerabilities().then(setVulns, () => setVulns([]));
+      setRev((n) => n + 1);
+      api.vulnerabilities({ limit: 1 }).then((p) => setCves(p.total), () => setCves(null));
       api.feeds().then(setFeeds, () => setFeeds([]));
       api.rules().then(setRules, () => setRules(null));
       linksApi.list().then(setLinks, () => setLinks([]));
@@ -113,25 +122,43 @@ function App() {
   const places = useMemo(() => [...new Set(all.filter((c) => !src || c.source === src).map((c) => c.location))].sort(), [all, src]);
   const srcs = useMemo(() => [...new Set(all.map((c) => c.source))].sort(), [all]);
 
+  const cur = route.sel != null ? all.find((c) => c.id === route.sel) : undefined, curId = cur?.id;
+  const title = VIEWS.find((v) => v[0] === route.view)![3];
+  useEffect(() => { document.title = [cur?.name ?? (route.cve || null), title, 'Patchscape'].filter(Boolean).join(' · '); }, [cur?.name, route.cve, title]);
+  // The detail takes the focus when it opens, and gives it back to what
+  // opened it when it closes.
+  const panel = useRef<HTMLElement>(null), h1 = useRef<HTMLHeadingElement>(null), opener = useRef<HTMLElement | SVGElement | null>(null), wasOpen = useRef(false);
+  useEffect(() => {
+    const at = document.activeElement as HTMLElement | null, lost = !at || at === document.body || !!at.closest('.panel');
+    if (curId != null) {
+      if (!lost) opener.current = at; else if (!wasOpen.current) opener.current = null;
+      wasOpen.current = true; panel.current?.focus({ preventScroll: true });
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      if (lost) (opener.current?.isConnected ? opener.current : h1.current)?.focus({ preventScroll: true });
+    }
+  }, [curId]);
+
   if (me === null) return <div className="login"><p className="muted">Chargement…</p></div>;
   if (!me) return <Login done={setMe} />;
-  const { view, sel } = route, cur = sel != null ? all.find((c) => c.id === sel) : undefined;
+  const { view, sel } = route;
   const open = (id: number) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id), goCve = (id: string) => nav('cve', id);
-  const badge: Partial<Record<View, number>> = { list: all.length, cve: vulns?.length };
+  const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
   return <MotionConfig reducedMotion="user"><div className={'shell' + (slim ? ' slim' : '')}>
     <aside className="nav"><div className="brand"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
       <nav aria-label="Vues">{VIEWS.map(([id, n, I]) => <button key={id} title={n} aria-current={view === id ? 'page' : undefined} onClick={() => nav(id)}>{view === id && <motion.span layoutId="tab" className="tab" transition={spring} />}<I size={20} aria-hidden="true" /><b>{n}</b>{badge[id] !== undefined && <em><NumberFlow value={badge[id]!} /></em>}</button>)}</nav>
       <div className="stt"><p>Sources</p>{sources.slice(0, 5).map((s) => <div key={s.name}><Plug size={16} aria-hidden="true" /><span>{s.name}<small>{s.status ?? 'aucun rapport'}</small></span></div>)}</div>
-      <button className="col1" onClick={logout} title={me.email || me.name}><LogOut size={19} aria-hidden="true" /><b>Se déconnecter<small className="who">{me.name}</small></b></button>
-      <button className="col1" onClick={() => setSlim(!slim)} aria-label={slim ? 'Déplier le menu' : 'Replier le menu'}><PanelLeft size={19} aria-hidden="true" /><b>Replier</b></button>
+      <button className="col1 out" onClick={logout} title={`Se déconnecter (${me.email || me.name})`} aria-label={`Se déconnecter ${me.name}`}><LogOut size={19} aria-hidden="true" /><b>Se déconnecter<small className="who">{me.name}</small></b></button>
+      <button className="col1 fold" onClick={() => setSlim(!slim)} aria-label={slim ? 'Déplier le menu' : 'Replier le menu'}><PanelLeft size={19} aria-hidden="true" /><b>Replier</b></button>
     </aside>
     <div className="main">
-      <header><h1>{VIEWS.find((v) => v[0] === view)![3]}</h1>
-        <GlobalSearch list={all} vulns={vulns} open={open} cve={goCve} />
-        <button className="icb" aria-label="Recharger" title="Recharger" onClick={load} disabled={busy}><RefreshCw size={18} className={busy ? 'rot' : ''} /></button>
+      <header><h1 ref={h1} tabIndex={-1}>{title}</h1>
+        <GlobalSearch list={all} open={open} cve={goCve} />
+        <button className="icb" aria-label="Recharger" title="Recharger" onClick={load} disabled={busy}><RefreshCw size={18} className={busy ? 'rot' : ''} aria-hidden="true" /></button>
+        <button className="icb leave" aria-label={`Se déconnecter ${me.name}`} title="Se déconnecter" onClick={logout}><LogOut size={18} aria-hidden="true" /></button>
       </header>
-      {err && <p className="err bar">{err}</p>}
+      {err && <Err bar>{err}</Err>}
       {view !== 'src' && view !== 'cve' && view !== 'prod' && <div className="filters">
         {LV.map((l, k) => { const n = base.filter((c) => levelOf(c) === k).length, I = l.i; return n > 0 && <button key={l.name} aria-pressed={lv === k} onClick={() => setLv(lv === k ? -1 : k)}><span style={{ background: l.c, color: l.t }}><I size={15} aria-hidden="true" /></span>{l.name}<strong><NumberFlow value={n} /></strong></button>; })}
         {srcs.length > 1 && <label><Plug size={17} aria-hidden="true" /><select aria-label="Source" value={src} onChange={(e) => { setSrc(e.target.value); setPlace(''); }}><option value="">Toutes les sources</option>{srcs.map((s) => <option key={s}>{s}</option>)}</select></label>}
@@ -140,14 +167,14 @@ function App() {
       <main key={view}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
         {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
-        {comps && view === 'sum' && <Summary list={list} vulns={vulns} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
+        {comps && view === 'sum' && <Summary list={list} rev={rev} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
-        {comps && view === 'cve' && <CveView vulns={vulns} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
+        {comps && view === 'cve' && <CveView rev={rev} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>
     </div>
-    <AnimatePresence>{cur && <motion.aside className="panel" key="p" aria-label="Détail" initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
+    <AnimatePresence>{cur && <motion.aside ref={panel} tabIndex={-1} className="panel" key="p" aria-label={`Détail de ${cur.name}`} initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
       <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={!!me?.roles.some((r) => ['ops', 'security', 'admin'].includes(r))} reload={load} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;

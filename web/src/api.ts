@@ -132,6 +132,21 @@ async function get<T>(path: string, t = token.get()): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface VulnQuery { id?: string; q?: string; only?: '' | 'kev' | 'fixable'; limit?: number; offset?: number }
+export interface VulnPage { list: Vulnerability[]; total: number }
+
+// The server filters and cuts the list: a fleet has thousands of CVEs.
+async function vulnerabilities(query: VulnQuery): Promise<VulnPage> {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) if (v) p.set(k, String(v));
+  const t = token.get();
+  const res = await fetch('/api/v1/vulnerabilities?' + p, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
+  if (res.status === 401) throw new Unauthorized();
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  const list = (await res.json()) as Vulnerability[];
+  return { list, total: Number(res.headers.get('X-Total-Count') ?? list.length) };
+}
+
 // Sends a change; the server's message explains a refusal.
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   const t = token.get();
@@ -217,7 +232,7 @@ export const api = {
   me: () => get<Me>('me'),
   components: () => get<Component[]>('components'),
   findings: (id: number) => get<Finding[]>(`components/${id}/findings`),
-  vulnerabilities: () => get<Vulnerability[]>('vulnerabilities'),
+  vulnerabilities,
   affected: (id: string) => get<Finding[]>(`vulnerabilities/${encodeURIComponent(id)}/findings`),
   sources: () => get<Source[]>('sources'),
   feeds: () => get<Feed[]>('feeds'),
