@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Box, Rss, Info, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Box, Rss, Info, MapPinned, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
 import { acceptances, api, type Acceptance, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
 import { LV, LEVEL, SEVN, SEVC, SEVI, Err, useSettled, EXPO, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Ransom, Due, ago, date, pl, pct } from './ui';
 import { AcceptanceList, AcceptedTag, Decide, accepted } from './decisions';
@@ -114,7 +114,7 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
 }
 
 const PAGE = 100;
-export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open }: { rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void }) {
+export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open, toMap }: { rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void; toMap: (id: string) => void }) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<'' | 'kev' | 'fixable'>('');
   const asked = useSettled(q.trim());
   const [page, setPage] = useState<VulnPage | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -173,7 +173,7 @@ export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTicke
         <div className="gz"><p>Exposition</p><span className="ex">{EXPO[cur.exposure]}</span></div>
       </div>
       {cur.link && <p><a className="lk2" href={cur.link} target="_blank" rel="noreferrer noopener">Fiche détaillée <ExternalLink size={14} aria-hidden="true" /></a></p>}
-      <Title sub i={Boxes}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>
+      <Title sub i={Boxes} side={<button className="btn sec sm side" onClick={() => toMap(cur.id)}><MapPinned size={16} aria-hidden="true" />Voir sur la carte</button>}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>
       {!aff && <p className="muted">Chargement…</p>}
       <div className="af">{comps.map((fs) => { const f = fs[0], fk = LEVEL[f.level]; return <button key={f.componentId} onClick={() => open(f.componentId)}><span className="tile" style={{ width: 34, height: 34, background: LV[fk].c, color: LV[fk].t }}><Box size={18} aria-hidden="true" /></span><span><strong>{f.component}</strong><small>{[f.location, f.source].filter(Boolean).join(' · ')}</small><small className="ex">{[...new Set(fs.map((x) => `${x.package} ${x.installed}${x.fixed ? ' → ' + x.fixed : ''}`))].join(' · ')}</small><small><Due iso={f.deadline} /></small></span></button>; })}</div>
       {(tks.length > 0 || oks.length > 0) && <div className="badges">{tks.map((t) => <TicketTag key={t.id} t={t} />)}{oks.map((f) => <AcceptedTag key={f.acceptanceId} f={f} />)}</div>}

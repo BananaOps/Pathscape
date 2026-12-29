@@ -25,10 +25,11 @@ const VIEWS = [
 type View = (typeof VIEWS)[number][0];
 
 // The address holds the view and the selection, so that a link can be shared.
+// On the map, a CVE may follow the selection: #/map/12/CVE-2026-1.
 function readHash(): { view: View; sel: number | null; cve: string } {
-  const [v, a] = location.hash.replace(/^#\/?/, '').split('/');
+  const [v, a, b] = location.hash.replace(/^#\/?/, '').split('/');
   const view = (VIEWS.some((x) => x[0] === v) ? v : 'map') as View;
-  return { view, sel: view !== 'cve' && a ? Number(a) || null : null, cve: view === 'cve' && a ? decodeURIComponent(a) : '' };
+  return { view, sel: view !== 'cve' && a ? Number(a) || null : null, cve: view === 'cve' && a ? decodeURIComponent(a) : view === 'map' ? decodeURIComponent(b ?? (a && !Number(a) ? a : '')) : '' };
 }
 
 function Login({ done }: { done: (m: Me) => void }) {
@@ -118,7 +119,7 @@ function App() {
     } finally { setBusy(false); }
   }, []);
   useEffect(() => { if (authed) load(); }, [authed, load]);
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && route.sel) nav(route.view); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); });
+  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && route.sel) nav(route.view, route.view === 'map' ? route.cve : null); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); });
 
   const all = comps ?? [];
   const setSrc = (v: string) => { setSrcState(v); if (v) localStorage.setItem('patchscape.source', v); else localStorage.removeItem('patchscape.source'); };
@@ -150,7 +151,8 @@ function App() {
   const { view, sel } = route;
   const canWrite = me.roles.some((r) => ['ops', 'security', 'admin'].includes(r));
   const canAccept = me.roles.some((r) => ['security', 'admin'].includes(r));
-  const open = (id: number) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id), goCve = (id: string) => nav('cve', id);
+  const onMap = (id: number | null, cve: string) => { location.hash = '/map' + (id != null ? '/' + id : '') + (cve ? '/' + encodeURIComponent(cve) : ''); };
+  const open = (id: number) => (view === 'map' ? onMap(id, route.cve) : nav(view === 'cve' || view === 'prod' || view === 'new' ? 'list' : view, id)), shut = () => (view === 'map' ? onMap(null, route.cve) : nav(view)), goCve = (id: string) => nav('cve', id);
   const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
   return <MotionConfig reducedMotion="user"><div className={'shell' + (slim ? ' slim' : '')}>
@@ -176,17 +178,17 @@ function App() {
       </div>}
       <main key={view} tabIndex={-1}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
-        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
+        {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} close={shut} focus={route.cve} clearFocus={() => onMap(sel, '')} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
         {comps && view === 'sum' && <Summary list={base} tickets={tickets} rev={rev} sources={sources} rules={rules} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} open={open} go={goCve} toList={(k) => { setLv(k); nav('list'); }} toNew={() => nav('new')} />}
         {comps && view === 'new' && <RecentView rev={rev} goCve={goCve} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
-        {comps && view === 'cve' && <CveView rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
+        {comps && view === 'cve' && <CveView rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} toMap={(id) => { setLv(-1); setPlace(''); setSrc(''); nav('map', id); }} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside ref={panel} tabIndex={-1} className="panel" key="p" aria-label={`Détail de ${cur.name}`} initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
-      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={canWrite} canAccept={canAccept} reload={load} tickets={tickets} reloadTickets={loadTickets} />
+      <Panel key={cur.id} c={cur} close={shut} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={open} canWrite={canWrite} canAccept={canAccept} reload={load} tickets={tickets} reloadTickets={loadTickets} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;
 }
