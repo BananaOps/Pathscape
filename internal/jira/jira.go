@@ -139,6 +139,21 @@ func (e *RefusedError) Error() string {
 	return fmt.Sprintf("Jira refused (%d): %s", e.Status, e.Message)
 }
 
+// ParseKey reads the key of a ticket from what a person typed or pasted: the
+// key, or the address of the ticket.
+func ParseKey(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if u, err := url.Parse(s); err == nil && u.Host != "" {
+		s = u.Path
+		if k := u.Query().Get("selectedIssue"); k != "" {
+			s = k
+		}
+	}
+	s = strings.ToUpper(s[strings.LastIndex(strings.TrimRight(s, "/"), "/")+1:])
+	s = strings.TrimRight(s, "/")
+	return s, issueKey.MatchString(s)
+}
+
 // Create creates a ticket labelled with ref and returns its key.
 func (j *Client) Create(ctx context.Context, d Draft, ref string) (string, error) {
 	f := maps.Clone(j.c.Fields)
@@ -189,6 +204,7 @@ func (j *Client) Create(ctx context.Context, d Draft, ref string) (string, error
 // State is what Jira says of a ticket.
 type State struct {
 	Key      string
+	Title    string
 	Status   string
 	Assignee string
 	DoneAt   *time.Time // nil until done
@@ -202,7 +218,8 @@ func (j *Client) Read(ctx context.Context, key string) (State, error) {
 	var out struct {
 		Key    string `json:"key"`
 		Fields struct {
-			Status struct {
+			Summary string `json:"summary"`
+			Status  struct {
 				Name     string `json:"name"`
 				Category struct {
 					Key string `json:"key"`
@@ -214,7 +231,7 @@ func (j *Client) Read(ctx context.Context, key string) (State, error) {
 			Resolved string `json:"resolutiondate"`
 		} `json:"fields"`
 	}
-	err := j.do(ctx, http.MethodGet, "/rest/api/2/issue/"+url.PathEscape(key)+"?fields=status,assignee,resolutiondate", nil, &out)
+	err := j.do(ctx, http.MethodGet, "/rest/api/2/issue/"+url.PathEscape(key)+"?fields=summary,status,assignee,resolutiondate", nil, &out)
 	var no *RefusedError
 	if errors.As(err, &no) && no.Status == http.StatusNotFound {
 		return State{}, ErrGone
@@ -225,7 +242,7 @@ func (j *Client) Read(ctx context.Context, key string) (State, error) {
 	if !issueKey.MatchString(out.Key) || out.Fields.Status.Name == "" {
 		return State{}, errors.New("unexpected answer of Jira")
 	}
-	s := State{Key: out.Key, Status: out.Fields.Status.Name}
+	s := State{Key: out.Key, Title: out.Fields.Summary, Status: out.Fields.Status.Name}
 	if out.Fields.Assignee != nil {
 		s.Assignee = out.Fields.Assignee.Name
 	}

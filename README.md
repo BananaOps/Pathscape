@@ -94,6 +94,10 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `GET /api/v1/links/events` | Who drew or removed a link, last 200 changes |
 | `GET /api/v1/sources` | Health and coverage of each source |
 | `GET /api/v1/feeds` | Health of the public feeds (KEV, EPSS) |
+| `POST /api/v1/tickets/link`, `POST /api/v1/tickets/{id}/unlink` | Tie findings to a ticket that exists (`findings`, `key`: its key or address), or untie those tied by hand (ops, security, admin) |
+| `GET /api/v1/recent` | Flaws found, or newly exploited, lately: `days`, `level`, `open=1` for those without a ticket nor an acceptance, `first=1` to include first inventories |
+| `GET /api/v1/acceptances` | Accepted risks, in force and ended |
+| `POST /api/v1/acceptances`, `POST /api/v1/acceptances/{id}/revoke` | Accept the risk of some findings (`findings`, `reason`, `until`), or take it back (security, admin) |
 | `GET /api/v1/triage` | Triage rules in force |
 | `POST /api/v1/reports` | Report of a connector, with the token of its source |
 
@@ -112,6 +116,8 @@ Once a week the server sends the state of the inventory to a channel: components
 ## Tickets in Jira
 
 In the detail of a component, tick the fixes to do and create one ticket for them; from a CVE, create one for every component it touches. The text is shown before it is sent. Patchscape then reads the state of the ticket every five minutes, and says when it does not match the scans: closed while the flaw is still there, or fixed while the ticket is open. Closing a ticket never closes a finding.
+
+A ticket people made themselves can be tied to flaws by its key or its address, in any project the account sees. Nothing is written in Jira.
 
 It works with Jira Cloud and Data Center. Give a service account that can browse one project and create issues in it, put its token as `jira-token` in the server secret, and set the rest in the chart:
 
@@ -152,7 +158,7 @@ Without network access to the server, `patchscape mcp` serves the same tools ove
 - The server downloads the KEV catalogue, the EPSS file and the endoflife.date product list from the Internet every day; set mirrors or turn it off in the chart (`server.feeds`).
 - MCP cannot accept a risk, create a ticket nor remove a link: those stay in the interface.
 - NVD adds product data to new CVEs with a delay of days or weeks: a recent CVE of a declared product can be missing.
-- Accepting a risk is not written yet; ops, security and admin have the same rights until then. See [Access](docs/design.md#access).
+- An accepted risk has one end date and one reason for all its findings; to change them, take it back and accept again. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.
 - Trivy Operator settings that hide findings, such as a severity filter, hide them here too.
 

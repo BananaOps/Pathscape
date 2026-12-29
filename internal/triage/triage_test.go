@@ -26,6 +26,7 @@ func TestFinding(t *testing.T) {
 		{"likely exploited and exposed", Facts{EPSS: p(0.2), Fixable: true}, exposed, High},
 		{"likely exploited but internal", Facts{EPSS: p(0.2), Fixable: true}, internal, Planned},
 		{"below the threshold", Facts{EPSS: p(0.05), Fixable: true}, exposed, Planned},
+		{"accepted, even if exploited", Facts{KEV: true, Fixable: true, Accepted: true}, exposed, Watch},
 		{"no fix", Facts{EPSS: p(0.05)}, exposed, Watch},
 	} {
 		if got := r.Finding(c.f, c.c); got.Level != c.want {

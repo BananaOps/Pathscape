@@ -19,14 +19,15 @@ const STATE: Record<TicketState, [name: string, tag: string]> = {
 // A ticket that is done, or gone, no longer covers a finding still open.
 const covers = (t?: Ticket) => !!t && ['open', 'pending', 'to_close'].includes(t.state);
 
-// The tickets of some findings, and the findings that need one.
+// The tickets of some findings, and the findings nobody decided on: neither
+// in a ticket nor accepted.
 export function ticketsOf(list: Finding[], all: Tickets) {
   const by = new Map(all.tickets.map((t) => [t.id, t]));
   const found = new Map<number, Ticket>(), free: number[] = [];
   for (const f of list) {
     const t = f.ticketId != null ? by.get(f.ticketId) : undefined;
     if (t) found.set(t.id, t);
-    if (!covers(t)) free.push(f.id);
+    if (!covers(t) && f.acceptanceId == null) free.push(f.id);
   }
   return { tickets: [...found.values()], free };
 }
@@ -66,19 +67,22 @@ export function TicketDialog({ ids, project, close, created }: { ids: number[]; 
   </Modal>;
 }
 
-export function TicketList({ all }: { all: Tickets }) {
-  const [more, setMore] = useState(false);
+export function TicketList({ all, canWrite, reload }: { all: Tickets; canWrite: boolean; reload: () => void }) {
+  const [more, setMore] = useState(false), [sure, setSure] = useState<number | null>(null), [err, setErr] = useState('');
+  const untie = (id: number) => { if (sure !== id) { setSure(id); return; } setSure(null); ticketsApi.unlink(id).then(reload, (e: Error) => setErr(e.message)); };
   const list = more ? all.tickets : all.tickets.slice(0, 6);
   const failed = all.tickets.find((t) => t.error && t.key);
   return <>
+    {err && <Err>{err}</Err>}
     {failed && <Err>État non relu dans Jira : {failed.error}</Err>}
     {list.map((t) => {
       const inner = <><span className="tile"><TicketIcon size={18} aria-hidden="true" /></span>
-        <span><strong>{t.key ? t.key + ' · ' : ''}{t.title}</strong><small>{[t.status, t.assignee || (t.checkedAt && 'non affecté'), `créé par ${t.createdBy} ${ago(t.createdAt)}`].filter(Boolean).join(' · ')}</small></span>
+        <span><strong>{t.key ? t.key + ' · ' : ''}{t.title}</strong><small>{[t.status, t.assignee || (t.checkedAt && 'non affecté'), `${t.linked ? 'lié' : 'créé'} par ${t.createdBy} ${ago(t.createdAt)}`].filter(Boolean).join(' · ')}</small></span>
         <span className={'tag ' + STATE[t.state][1]}>{STATE[t.state][0]}</span><em className="dl">{t.open ? `${pl(t.open, 'faille ouverte', 'failles ouvertes')} sur ${t.findings}` : 'aucune faille ouverte'}</em></>;
-      return t.url ? <a key={t.id} className="row" href={t.url} target="_blank" rel="noreferrer noopener">{inner}</a> : <div key={t.id} className="row">{inner}</div>;
+      return <div key={t.id} className="rw">{t.url ? <a className="row" href={t.url} target="_blank" rel="noreferrer noopener">{inner}</a> : <div className="row">{inner}</div>}
+        {canWrite && t.linked > 0 && <button className="lnk" onClick={() => untie(t.id)} onBlur={() => setSure(null)} aria-label={sure === t.id ? undefined : `Détacher ${t.key}`}>{sure === t.id ? 'Confirmer' : 'Détacher'}</button>}</div>;
     })}
-    {!all.tickets.length && <p className="muted">Aucun ticket. Créez-en un depuis les correctifs d’un composant, ou depuis une CVE.</p>}
+    {!all.tickets.length && <p className="muted">Aucun ticket. Créez-en un, ou liez-en un, depuis les correctifs d’un composant, ou depuis une CVE.</p>}
     {all.tickets.length > 6 && <button className="lnk" onClick={() => setMore(!more)}>{more ? 'Réduire' : `Voir les ${all.tickets.length} tickets`}</button>}
   </>;
 }

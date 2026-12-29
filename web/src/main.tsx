@@ -2,12 +2,13 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck } from 'lucide-react';
+import { Map as IMap, LayoutDashboard, Boxes, Bug, Plug, ShieldCheck, Search, PanelLeft, Layers, LogOut, RefreshCw, KeyRound, Box, LogIn, PackageCheck, Radar } from 'lucide-react';
 import { api, auth, links as linksApi, tickets as ticketsApi, type Tickets, token, Unauthorized, type Component, type Link, type Feed, type Me, type Rules, type Source, type Vulnerability } from './api';
 import { NO_TICKETS } from './tickets';
 import { LV, levelOf, pl, Tile, Err, useSettled } from './ui';
 import { MapView } from './map';
 import { Panel } from './panel';
+import { RecentView } from './decisions';
 import { ProductsView } from './products';
 import { Summary, List, CveView, Sources } from './views';
 
@@ -15,6 +16,7 @@ const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 const VIEWS = [
   ['map', 'Carte', IMap, 'Carte des composants'],
   ['sum', 'Synthèse', LayoutDashboard, 'Synthèse'],
+  ['new', 'Nouveaux', Radar, 'Derniers risques détectés'],
   ['list', 'Composants', Boxes, 'Composants'],
   ['cve', 'CVE', Bug, 'CVE dans le parc'],
   ['prod', 'Produits', PackageCheck, 'Produits'],
@@ -147,6 +149,7 @@ function App() {
   if (!me) return <Login done={setMe} />;
   const { view, sel } = route;
   const canWrite = me.roles.some((r) => ['ops', 'security', 'admin'].includes(r));
+  const canAccept = me.roles.some((r) => ['security', 'admin'].includes(r));
   const open = (id: number) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id), goCve = (id: string) => nav('cve', id);
   const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
@@ -165,8 +168,8 @@ function App() {
         <button className="icb leave" aria-label={`Se déconnecter ${me.name}`} title="Se déconnecter" onClick={logout}><LogOut size={18} aria-hidden="true" /></button>
       </header>
       {err && <Err bar>{err}</Err>}
-      {view !== 'src' && view !== 'cve' && view !== 'prod' && <div className="filters">
-        {LV.map((l, k) => { const n = base.filter((c) => levelOf(c) === k).length, I = l.i; return n > 0 && <button key={l.name} aria-pressed={lv === k} onClick={() => setLv(lv === k ? -1 : k)}><span style={{ background: l.c, color: l.t }}><I size={15} aria-hidden="true" /></span>{l.name}<strong><NumberFlow value={n} /></strong></button>; })}
+      {['map', 'sum', 'list'].includes(view) && <div className="filters">
+        {view !== 'sum' && LV.map((l, k) => { const n = base.filter((c) => levelOf(c) === k).length, I = l.i; return n > 0 && <button key={l.name} aria-pressed={lv === k} onClick={() => setLv(lv === k ? -1 : k)}><span style={{ background: l.c, color: l.t }}><I size={15} aria-hidden="true" /></span>{l.name}<strong><NumberFlow value={n} /></strong></button>; })}
         {srcs.length > 1 && <label><Plug size={17} aria-hidden="true" /><select aria-label="Source" value={src} onChange={(e) => { setSrc(e.target.value); setPlace(''); }}><option value="">Toutes les sources</option>{srcs.map((s) => <option key={s}>{s}</option>)}</select></label>}
         <label><Layers size={17} aria-hidden="true" /><select aria-label="Emplacement" value={place} onChange={(e) => setPlace(e.target.value)}><option value="">Tous les emplacements</option>{places.map((p) => <option key={p}>{p}</option>)}</select></label>
         <span className="sr" role="status">{comps ? pl(list.length, 'composant affiché', 'composants affichés') : ''}</span>
@@ -174,15 +177,16 @@ function App() {
       <main key={view} tabIndex={-1}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
         {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
-        {comps && view === 'sum' && <Summary list={list} tickets={tickets} rev={rev} sources={sources} rules={rules} open={open} go={(id) => nav('cve', id)} />}
+        {comps && view === 'sum' && <Summary list={base} tickets={tickets} rev={rev} sources={sources} rules={rules} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} open={open} go={goCve} toList={(k) => { setLv(k); nav('list'); }} toNew={() => nav('new')} />}
+        {comps && view === 'new' && <RecentView rev={rev} goCve={goCve} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
-        {comps && view === 'cve' && <CveView rev={rev} tickets={tickets} canWrite={canWrite} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
+        {comps && view === 'cve' && <CveView rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} />}
         {comps && view === 'src' && <Sources sources={sources} feeds={feeds} />}
         {comps && view === 'prod' && <ProductsView me={me} comps={all} rules={rules} open={(id) => nav('list', id)} reload={load} goCve={goCve} />}
       </main>
     </div>
     <AnimatePresence>{cur && <motion.aside ref={panel} tabIndex={-1} className="panel" key="p" aria-label={`Détail de ${cur.name}`} initial={{ x: 440 }} animate={{ x: 0 }} exit={{ x: 440 }} transition={spring}>
-      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={canWrite} reload={load} tickets={tickets} reloadTickets={loadTickets} />
+      <Panel key={cur.id} c={cur} close={() => nav(view)} goCve={goCve} links={links} names={new Map(all.map((x) => [x.id, x.name]))} open={(id) => nav(view === 'cve' || view === 'prod' ? 'list' : view, id)} canWrite={canWrite} canAccept={canAccept} reload={load} tickets={tickets} reloadTickets={loadTickets} />
     </motion.aside>}</AnimatePresence>
   </div></MotionConfig>;
 }

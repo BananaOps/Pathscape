@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import NumberFlow from '@number-flow/react';
-import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Hourglass, Layers, Plug, TriangleAlert, Wrench, XCircle, Box, Rss, Info, Ticket as TicketIcon } from 'lucide-react';
-import { api, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
+import { ArrowDown, ArrowUp, Boxes, Bug, CircleHelp, CheckCircle2, ExternalLink, Flame, Layers, Plug, TriangleAlert, Wrench, XCircle, Box, Rss, Info, Radar, ShieldOff, Ticket as TicketIcon } from 'lucide-react';
+import { acceptances, api, type Acceptance, type Component, type Feed, type Finding, type Rules, type Source, type Tickets, type VulnPage, type Vulnerability } from './api';
 import { LV, LEVEL, SEVN, SEVC, SEVI, Err, useSettled, EXPO, levelOf, total, Pill, Tile, Bars, Eol, Unverified, Kev, Expo, Ransom, Due, ago, date, pl, pct } from './ui';
-import { TicketDialog, TicketList, TicketTag, ticketsOf } from './tickets';
+import { AcceptanceList, AcceptedTag, Decide, accepted } from './decisions';
+import { TicketList, TicketTag, ticketsOf } from './tickets';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 
@@ -19,22 +20,23 @@ export function RulesNote({ rules, list }: { rules: Rules | null; list: Componen
   return <p className="nt"><Info size={16} aria-hidden="true" /><span>Tri par risque réel : exploitée (KEV), ou EPSS d’au moins {Math.round(rules.epssThreshold * 100)} %, sur un composant exposé ou critique. Exposition détectée : {pl(n('exposed'), 'composant exposé', 'composants exposés')}, {n('internal')} internes, {n('unknown')} inconnus, comptés comme {rules.unknownExposure === 'exposed' ? 'exposés' : 'internes'}.</span></p>;
 }
 
-export function Summary({ list, tickets, rev, sources, rules, open, go }: { list: Component[]; tickets: Tickets; rev: number; sources: Source[]; rules: Rules | null; open: (id: number) => void; go: (v: string) => void }) {
+export function Summary({ list, tickets, rev, sources, rules, canWrite, canAccept, reload, reloadTickets, open, go, toList, toNew }: { list: Component[]; tickets: Tickets; rev: number; sources: Source[]; rules: Rules | null; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; open: (id: number) => void; go: (v: string) => void; toList: (level: number) => void; toNew: () => void }) {
   const [kev, setKev] = useState<VulnPage | null>(null), [err, setErr] = useState('');
+  const [fresh, setFresh] = useState<number | null>(null), [risks, setRisks] = useState<Acceptance[]>([]);
   useEffect(() => {
     let live = true;
     api.vulnerabilities({ only: 'kev', limit: 8 }).then((p) => { if (live) { setKev(p); setErr(''); } }, (e: Error) => { if (live) setErr(e.message); });
+    api.recent({ days: 7, level: 'high', open: true, first: false }).then((r) => { if (live) setFresh(r.total); }, () => { if (live) setFresh(null); });
+    acceptances.list().then((l) => { if (live) setRisks(l); }, () => { if (live) setRisks([]); });
     return () => { live = false; };
   }, [rev]);
   const n = (k: number) => list.filter((c) => levelOf(c) === k).length;
   const late = list.filter((c) => c.deadline && levelOf(c) < 3 && new Date(c.deadline) < new Date()).length;
-  const eol = list.filter((c) => c.endOfSupport), unv = list.filter((c) => !c.verified);
-  const kpi: [string, number | null, typeof Bug, string, number][] = [
-    ['À corriger en urgence', n(0), Flame, `composants, ${LV[0].due}`, 0],
-    ['CVE exploitées', kev ? kev.total : null, Flame, 'présentes dans le parc (KEV)', 0],
-    ['Prioritaires', n(1), TriangleAlert, `composants, ${LV[1].due}`, 1],
-    ['Sans support', eol.length, Hourglass, 'système de base en fin de vie', 3],
-    ['Non vérifiés', unv.length, CircleHelp, 'version en service jamais scannée', 5],
+  const eol = list.filter((c) => c.endOfSupport).length;
+  // Each card opens the list it counts, with the same name and color there.
+  const kpi: [string, number | null, typeof Bug, string, number, () => void][] = [
+    ...[0, 1, 2, 5].map((k): [string, number, typeof Bug, string, number, () => void] => [LV[k].name, n(k), LV[k].i, `${n(k) > 1 ? 'composants' : 'composant'}, ${LV[k].due}`, k, () => toList(k)]),
+    ['Nouveaux risques', fresh, Radar, 'CVE à décider, 7 derniers jours', 3, toNew],
   ];
   const first = [...list].filter((c) => levelOf(c) < 2).slice(0, 8);
   const places = useMemo(() => {
@@ -44,22 +46,25 @@ export function Summary({ list, tickets, rev, sources, rules, open, go }: { list
     return [...m.entries()].sort((a, b) => score(b[1]) - score(a[1])).slice(0, 10);
   }, [list]);
   return <section className="page">
-    <div className="kpis">{kpi.map(([t, v, I, s, k]) => <div className="card kpi" key={t}><span className="tile" style={{ width: 40, height: 40, background: LV[k].bg, color: LV[k].ink }}><I size={22} aria-hidden="true" /></span><p>{t}</p><strong>{v == null ? '–' : <NumberFlow value={v} />}</strong><small>{s}</small></div>)}</div>
+    <div className="kpis">{kpi.map(([t, v, I, s, k, to]) => <button className="card kpi" key={t} onClick={to}><span className="tile" style={{ width: 40, height: 40, background: LV[k].c, color: LV[k].t }}><I size={22} aria-hidden="true" /></span><p>{t}</p><strong>{v == null ? '–' : <NumberFlow value={v} />}</strong><small>{s}</small></button>)}</div>
     <RulesNote rules={rules} list={list} />
     <div className="cols">
       <div className="stack"><div className="card wide"><Title i={Flame} side={late > 0 ? <span className="due late side">{pl(late, 'composant en retard', 'composants en retard')}</span> : undefined}>À traiter en premier</Title>
+        {eol > 0 && <p className="muted">{pl(eol, 'composant repose', 'composants reposent')} sur un système sans support éditeur.</p>}
         {first.map((c) => <button key={c.id} className="row" onClick={() => open(c.id)}><Tile k={levelOf(c)} icon={Box} /><span><strong>{c.name}</strong><small>{c.location} · {c.source}</small></span>{c.kev > 0 && <Kev n={c.kev} />}{c.exposure === 'exposed' && <Expo x="exposed" />}{c.endOfSupport && <Eol />}<Pill k={levelOf(c)} /><em className="dl"><Due iso={c.deadline} /></em></button>)}
         {!first.length && <p className="muted">Aucun composant en urgence ni prioritaire.</p>}
       </div>
-      {(tickets.enabled || tickets.tickets.length > 0) && <div className="card wide"><Title i={TicketIcon}>Tickets</Title><TicketList all={tickets} /></div>}
+      {(tickets.enabled || tickets.tickets.length > 0) && <div className="card wide"><Title i={TicketIcon}>Tickets</Title><TicketList all={tickets} canWrite={canWrite} reload={reloadTickets} /></div>}
+      {(canAccept || risks.some((a) => a.state === 'active')) && <div className="card wide"><Title i={ShieldOff}>Risques acceptés</Title><AcceptanceList list={risks} canAccept={canAccept} reload={reload} /></div>}
       </div>
       <div className="stack">
-        <div className="card"><Title i={Flame}>CVE exploitées dans le parc</Title>
+        <div className="card"><Title i={Flame}>CVE exploitées dans le parc{kev ? ` (${kev.total})` : ''}</Title>
           {err && <Err>{err}</Err>}
           {kev?.list.map((v) => <button key={v.id} className="row" onClick={() => go(v.id)}><span className="tile" style={{ width: 34, height: 34, background: LV[LEVEL[v.level]].c, color: LV[LEVEL[v.level]].t }}><Flame size={18} aria-hidden="true" /></span><span><strong>{v.id}</strong><small>{v.title || 'sans titre'}</small></span><em>{v.components}<Boxes size={15} aria-label="composants" /></em></button>)}
           {kev && !kev.total && <p className="muted">Aucune CVE du catalogue KEV dans le parc.</p>}
         </div>
-        <div className="card"><Title i={Layers}>Par emplacement</Title>
+        <div className="card"><Title i={Layers}>Composants par emplacement</Title>
+          <p className="key">{LV.map((l, k) => n(k) > 0 && <span key={k}><i style={{ background: l.c }} />{l.name}</span>)}</p>
           {places.map(([p, cs]) => <div key={p} className="zb"><p>{p}<strong>{cs.length}</strong></p>
             <div role="img" aria-label={LV.map((l, k) => `${l.name} ${cs.filter((c) => levelOf(c) === k).length}`).join(', ')}>{LV.map((l, k) => { const q = cs.filter((c) => levelOf(c) === k).length; return q > 0 && <motion.i key={k} title={`${l.name} : ${q}`} initial={{ flexGrow: 0 }} animate={{ flexGrow: q }} transition={spring} style={{ background: l.c }} />; })}</div></div>)}
         </div>
@@ -109,7 +114,7 @@ export function List({ list, open, sel }: { list: Component[]; open: (id: number
 }
 
 const PAGE = 100;
-export function CveView({ rev, tickets, canWrite, reloadTickets, pick, setPick, open }: { rev: number; tickets: Tickets; canWrite: boolean; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void }) {
+export function CveView({ rev, tickets, canWrite, canAccept, reload, reloadTickets, pick, setPick, open }: { rev: number; tickets: Tickets; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; pick: string; setPick: (id: string) => void; open: (id: number) => void }) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<'' | 'kev' | 'fixable'>('');
   const asked = useSettled(q.trim());
   const [page, setPage] = useState<VulnPage | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -135,8 +140,8 @@ export function CveView({ rev, tickets, canWrite, reloadTickets, pick, setPick, 
   }, [missing, pick]);
   const cur = listed ?? (alone?.id === pick ? alone.v : null);
   const [aff, setAff] = useState<Finding[] | null>(null);
-  const [asking, setAsking] = useState(false), [again, setAgain] = useState(0);
-  useEffect(() => { setAff(null); setAsking(false); }, [cur?.id]);
+  const [again, setAgain] = useState(0);
+  useEffect(() => setAff(null), [cur?.id]);
   useEffect(() => {
     let live = true;
     if (cur) api.affected(cur.id).then((l) => { if (live) setAff(l); }, (e: Error) => { if (live) { setAff([]); setErr(e.message); } });
@@ -144,7 +149,7 @@ export function CveView({ rev, tickets, canWrite, reloadTickets, pick, setPick, 
   }, [cur?.id, rev, again]);
   const comps = useMemo(() => { const m = new Map<number, Finding[]>(); for (const f of aff ?? []) m.set(f.componentId, [...(m.get(f.componentId) ?? []), f]); return [...m.values()]; }, [aff]);
   if (!page) return <section className="page">{err ? <Err>{err}</Err> : <p className="muted">Chargement…</p>}</section>;
-  const k = cur ? LEVEL[cur.level] : 3, free = ticketsOf(aff ?? [], tickets).free;
+  const k = cur ? LEVEL[cur.level] : 3, tks = ticketsOf(aff ?? [], tickets).tickets, oks = [...new Map((aff ?? []).filter(accepted).map((f) => [f.acceptanceId, f])).values()];
   return <section className="page two full">
     <div className="card flush cvl">
       <div className="ct pad"><Bug size={19} aria-hidden="true" /><h2 className="h" role="status">{pl(page.total, 'CVE', 'CVE')}</h2>
@@ -168,11 +173,11 @@ export function CveView({ rev, tickets, canWrite, reloadTickets, pick, setPick, 
         <div className="gz"><p>Exposition</p><span className="ex">{EXPO[cur.exposure]}</span></div>
       </div>
       {cur.link && <p><a className="lk2" href={cur.link} target="_blank" rel="noreferrer noopener">Fiche détaillée <ExternalLink size={14} aria-hidden="true" /></a></p>}
-      <Title sub i={Boxes} side={canWrite && tickets.enabled && free.length > 0 ? <button className="btn sec sm side" onClick={() => setAsking(true)}><TicketIcon size={16} aria-hidden="true" />Créer un ticket</button> : undefined}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>
+      <Title sub i={Boxes}>{pl(comps.length || cur.components, 'composant touché', 'composants touchés')}</Title>
       {!aff && <p className="muted">Chargement…</p>}
-      {asking && <TicketDialog ids={free} project={tickets.project} close={() => setAsking(false)} created={() => { setAgain(again + 1); reloadTickets(); }} />}
       <div className="af">{comps.map((fs) => { const f = fs[0], fk = LEVEL[f.level]; return <button key={f.componentId} onClick={() => open(f.componentId)}><span className="tile" style={{ width: 34, height: 34, background: LV[fk].c, color: LV[fk].t }}><Box size={18} aria-hidden="true" /></span><span><strong>{f.component}</strong><small>{[f.location, f.source].filter(Boolean).join(' · ')}</small><small className="ex">{[...new Set(fs.map((x) => `${x.package} ${x.installed}${x.fixed ? ' → ' + x.fixed : ''}`))].join(' · ')}</small><small><Due iso={f.deadline} /></small></span></button>; })}</div>
-      {ticketsOf(aff ?? [], tickets).tickets.length > 0 && <div className="badges">{ticketsOf(aff ?? [], tickets).tickets.map((t) => <TicketTag key={t.id} t={t} />)}</div>}
+      {(tks.length > 0 || oks.length > 0) && <div className="badges">{tks.map((t) => <TicketTag key={t.id} t={t} />)}{oks.map((f) => <AcceptedTag key={f.acceptanceId} f={f} />)}</div>}
+      {aff && <Decide findings={aff} tickets={tickets} canWrite={canWrite} canAccept={canAccept} done={(levels) => { setAgain((n) => n + 1); if (levels) reload(); else reloadTickets(); }} />}
     </motion.div> : <div className="card none"><p>{missing ? 'Chargement…' : pick ? `${pick} n’est ouverte sur aucun composant.` : 'Aucune CVE ne correspond.'}</p></div>}
   </section>;
 }

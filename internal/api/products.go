@@ -27,17 +27,27 @@ var writers = []string{auth.Ops, auth.Security, auth.Admin}
 
 // write is read for a person whose role may change declarations.
 func (a *server) write(do func(*http.Request, store.Author) (any, error)) http.HandlerFunc {
+	return a.only(writers, errRole, do)
+}
+
+// only is read for a person who has one of these roles.
+func (a *server) only(roles []string, no error, do func(*http.Request, store.Author) (any, error)) http.HandlerFunc {
 	return a.read(func(r *http.Request) (any, error) {
 		id := r.Context().Value(identityKey{}).(*auth.Identity)
-		if !slices.ContainsFunc(id.Roles, func(x string) bool { return slices.Contains(writers, x) }) {
-			return nil, errRole
+		if !slices.ContainsFunc(id.Roles, func(x string) bool { return slices.Contains(roles, x) }) {
+			return nil, no
 		}
 		via, _ := r.Context().Value(viaKey{}).(string)
 		return do(r, store.Author{Subject: id.Subject, Name: id.Name, Via: via})
 	})
 }
 
-var errRole = errors.New("your role can only read: ops, security or admin can change declarations, links, context and tickets")
+// badRole says which role is missing.
+type badRole string
+
+func (e badRole) Error() string { return string(e) }
+
+var errRole = badRole("your role can only read: ops, security or admin can change declarations, links, context and tickets")
 
 type badRequest struct{ error }
 

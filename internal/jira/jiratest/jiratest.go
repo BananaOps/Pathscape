@@ -72,7 +72,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	show := func(i *Issue) map[string]any {
-		f := map[string]any{"status": map[string]any{"name": i.Status, "statusCategory": map[string]string{"key": i.Category}}, "assignee": nil, "resolutiondate": nil}
+		f := map[string]any{"summary": i.Fields["summary"], "status": map[string]any{"name": i.Status, "statusCategory": map[string]string{"key": i.Category}}, "assignee": nil, "resolutiondate": nil}
 		if !i.Resolved.IsZero() {
 			f["resolutiondate"] = i.Resolved.Format("2006-01-02T15:04:05.000-0700")
 		}

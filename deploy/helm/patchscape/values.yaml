@@ -60,6 +60,8 @@ server:
   #   deadlines: { urgent: 72h, high: 336h, planned: 720h }
   #   reachedThroughLinks: exposed   # or internal: links drawn on the map change no level
   #   confirmLinks: 4380h            # a drawn link not confirmed for 6 months is to be reviewed
+  #   acceptMax: 4380h               # a risk is accepted for 6 months at most
+  #   firstInventory: 24h            # what a new source brings that soon is not "recent"
   triageRules: {}
   # Products recognized in images, whose application CVEs come from NVD.
   # Entries come before the built-in catalogue. Example:

@@ -9,5 +9,7 @@
   },
   "confirmDeclarations": "2160h",
   "reachedThroughLinks": "exposed",
-  "confirmLinks": "4380h"
+  "confirmLinks": "4380h",
+  "acceptMax": "4380h",
+  "firstInventory": "24h"
 }

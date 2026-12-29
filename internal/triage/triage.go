@@ -47,6 +47,7 @@ const (
 	ReasonFix             = "fix"
 	ReasonNoFix           = "no_fix"
 	ReasonEndOfSupport    = "end_of_support"
+	ReasonAccepted        = "accepted"
 )
 
 //go:embed default.json
@@ -72,6 +73,11 @@ type Rules struct {
 	// ConfirmLinks is how long a drawn link is trusted after a person last
 	// confirmed it; beyond, it is shown as to be reviewed. Zero: forever.
 	ConfirmLinks duration `json:"confirmLinks"`
+	// AcceptMax is the longest time a risk can be accepted for.
+	AcceptMax duration `json:"acceptMax"`
+	// FirstInventory is how long after the first report of a source its
+	// flaws still count as its first inventory, not as recent ones.
+	FirstInventory duration `json:"firstInventory"`
 }
 
 // DeclarationMaxAge returns ConfirmDeclarations.
@@ -128,6 +134,9 @@ func (r Rules) validate() error {
 	if r.Deadlines.Urgent.Duration <= 0 || r.Deadlines.High.Duration <= 0 || r.Deadlines.Planned.Duration <= 0 {
 		return errors.New("triage rules: every deadline must be positive")
 	}
+	if r.AcceptMax.Duration <= 0 {
+		return errors.New("triage rules: acceptMax must be positive")
+	}
 	return nil
 }
 
@@ -144,6 +153,8 @@ type Facts struct {
 	KEV     bool
 	EPSS    *float64
 	Fixable bool
+	// Accepted: a person accepted the risk, and this still holds.
+	Accepted bool
 }
 
 // Decision is the level of a flaw or a component, and why.
@@ -169,6 +180,9 @@ func (r Rules) exposure(c Context) (bool, string) {
 
 // Finding applies the rules to one flaw. The first level that matches applies.
 func (r Rules) Finding(f Facts, c Context) Decision {
+	if f.Accepted {
+		return Decision{Watch, []string{ReasonAccepted}}
+	}
 	exposed, why := r.exposure(c)
 	risky := exposed || c.Critical
 	ctx := []string{}

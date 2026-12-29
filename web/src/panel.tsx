@@ -1,15 +1,17 @@
 import { KINDS } from './map';
-import { NO_TICKETS, TicketDialog, TicketTag, ticketsOf } from './tickets';
+import { AcceptedTag, Decide, accepted } from './decisions';
+import { NO_TICKETS, TicketTag, ticketsOf } from './tickets';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History, Ticket as TicketIcon } from 'lucide-react';
+import { Bug, FileText, MapPin, Plug, Box, Clock, Wrench, X, ArrowUpCircle, CircleSlash, Check, Minus, Flame, Globe, PackageCheck, Hourglass, Users, History } from 'lucide-react';
 import { api, context, type Component, type ContextEvent, type Finding, type Link, type Tickets } from './api';
 import { LV, LEVEL, REASON, SEVI, EXPO, Err, Tabs, tabPanel, levelOf, Pill, Eol, Unverified, Kev, Expo, Due, ago, pl, pct, total, date } from './ui';
 
-// A fix closes every flaw of one package in one target: the unit of work.
+// A fix closes every flaw of a package at one version, wherever the component
+// holds it: the unit of work.
 export interface Fix {
   key: string;
-  target: string;
-  pkg: string;
+  targets: string[];
+  pkgs: string[];
   installed: string;
   fixed: string;
   k: number;
@@ -17,33 +19,44 @@ export interface Fix {
   epss: number;
   deadline: string | null;
   findings: Finding[];
+  // One finding for each CVE: the same one may be in several containers.
+  cves: Finding[];
 }
 
+const uniq = (l: string[]) => [...new Set(l)];
+
 export function fixesOf(findings: Finding[]): Fix[] {
-  const m = new Map<string, Fix>();
+  const byPkg = new Map<string, Finding[]>();
   for (const f of findings) {
-    const key = `${f.target}\u0000${f.package}\u0000${f.installed}\u0000${f.fixed}`;
-    let x = m.get(key);
-    if (!x) m.set(key, (x = { key, target: f.target, pkg: f.package, installed: f.installed, fixed: f.fixed, k: 3, kev: 0, epss: 0, deadline: null, findings: [] }));
-    x.findings.push(f);
-    x.k = Math.min(x.k, LEVEL[f.level] ?? 3);
-    if (f.kev) x.kev++;
-    x.epss = Math.max(x.epss, f.epss ?? 0);
-    if (f.deadline && (!x.deadline || f.deadline < x.deadline)) x.deadline = f.deadline;
+    const key = [f.package, f.installed, f.fixed].join('\u0000');
+    byPkg.set(key, [...(byPkg.get(key) ?? []), f]);
   }
-  for (const x of m.values()) x.findings.sort((a, b) => Number(b.kev) - Number(a.kev) || (b.epss ?? 0) - (a.epss ?? 0));
-  return [...m.values()].sort((a, b) => a.k - b.k || Number(!a.fixed) - Number(!b.fixed) || b.kev - a.kev || b.epss - a.epss || b.findings.length - a.findings.length);
+  // Packages built from the same source share versions and flaws (curl,
+  // libcurl4): one upgrade, so one line.
+  const m = new Map<string, Finding[]>();
+  for (const l of byPkg.values()) {
+    const key = [l[0].installed, l[0].fixed, ...uniq(l.map((f) => f.vulnerability)).sort()].join('\u0000');
+    m.set(key, [...(m.get(key) ?? []), ...l]);
+  }
+  const out = [...m.entries()].map(([key, l]): Fix => {
+    l.sort((a, b) => Number(b.kev) - Number(a.kev) || (b.epss ?? 0) - (a.epss ?? 0));
+    const cves = [...new Map(l.map((f) => [f.vulnerability, f])).values()];
+    return { key, findings: l, cves, targets: uniq(l.map((f) => f.target)), pkgs: uniq(l.map((f) => f.package)), installed: l[0].installed, fixed: l[0].fixed,
+      k: Math.min(3, ...l.map((f) => LEVEL[f.level] ?? 3)), kev: cves.filter((f) => f.kev).length, epss: Math.max(0, ...l.map((f) => f.epss ?? 0)),
+      deadline: l.reduce<string | null>((d, f) => (f.deadline && (!d || f.deadline < d) ? f.deadline : d), null) };
+  });
+  return out.sort((a, b) => a.k - b.k || Number(!a.fixed) - Number(!b.fixed) || b.kev - a.kev || b.epss - a.epss || b.cves.length - a.cves.length);
 }
 
 const ALL_REASONS = ['kev', 'epss', 'exposed', 'reached', 'exposure_unknown', 'critical', 'end_of_support', 'fix'];
 
-export function Panel({ c, close, goCve, links = [], names = new Map(), open, canWrite = false, reload, tickets = NO_TICKETS, reloadTickets }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void; canWrite?: boolean; reload?: () => void; tickets?: Tickets; reloadTickets?: () => void }) {
+export function Panel({ c, close, goCve, links = [], names = new Map(), open, canWrite = false, canAccept = false, reload, tickets = NO_TICKETS, reloadTickets }: { c: Component; close: () => void; goCve: (id: string) => void; links?: Link[]; names?: Map<number, string>; open?: (id: number) => void; canWrite?: boolean; canAccept?: boolean; reload?: () => void; tickets?: Tickets; reloadTickets?: () => void }) {
   const mine = links.filter((l) => l.from === c.id || l.to === c.id);
   const [tab, setTab] = useState<'sum' | 'fix'>('sum');
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [err, setErr] = useState('');
   const [more, setMore] = useState(40);
-  const [picked, setPicked] = useState<Set<string>>(new Set()), [asking, setAsking] = useState(false), [again, setAgain] = useState(0);
+  const [picked, setPicked] = useState<Set<string>>(new Set()), [again, setAgain] = useState(0);
   const k = levelOf(c), L = LV[k], I = L.i;
 
   useEffect(() => {
@@ -56,8 +69,8 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
   }, [c.id, again]);
   const fixes = useMemo(() => (findings ? fixesOf(findings) : []), [findings]);
   const withFix = fixes.filter((f) => f.fixed);
-  const canTicket = canWrite && tickets.enabled;
-  const ids = useMemo(() => fixes.filter((f) => picked.has(f.key)).flatMap((f) => ticketsOf(f.findings, tickets).free), [fixes, picked, tickets]);
+  const canDecide = canAccept || (canWrite && tickets.enabled);
+  const chosen = useMemo(() => fixes.filter((f) => picked.has(f.key)), [fixes, picked]);
   const pick = (key: string) => setPicked((o) => { const n = new Set(o); if (!n.delete(key)) n.add(key); return n; });
   const urgentFix = fixes.filter((f) => f.k <= 1 && f.fixed);
   const n = total(c);
@@ -79,8 +92,8 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
     <Tabs id="ptab" label="Détail du composant" line cur={tab} set={setTab} items={[['sum', 'Résumé', FileText], ['fix', `Correctifs ${findings ? withFix.length : ''}`, Wrench]]} />
     <div className="body" {...tabPanel('ptab', tab)}>
       {tab === 'sum' && <>
-        <div className="badges">{c.kev > 0 && <Kev n={c.kev} />}<Expo x={c.exposure} />{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}</div>
-        {urgentFix.length > 0 && <button className="nt act" onClick={() => setTab('fix')}><Flame size={16} aria-hidden="true" /><span><b>{pl(urgentFix.length, 'correctif à passer en priorité', 'correctifs à passer en priorité')}</b> : {urgentFix.slice(0, 3).map((f) => `${f.pkg} ${f.fixed}`).join(', ')}{urgentFix.length > 3 ? '…' : ''}</span></button>}
+        <div className="badges">{c.kev > 0 && <Kev n={c.kev} />}{c.accepted > 0 && <span className="tag plain">{pl(c.accepted, 'CVE acceptée', 'CVE acceptées')}</span>}<Expo x={c.exposure} />{!c.verified && <Unverified />}{c.endOfSupport && <Eol />}</div>
+        {urgentFix.length > 0 && <button className="nt act" onClick={() => setTab('fix')}><Flame size={16} aria-hidden="true" /><span><b>{pl(urgentFix.length, 'correctif à passer en priorité', 'correctifs à passer en priorité')}</b> : {urgentFix.slice(0, 3).map((f) => `${f.pkgs[0]} ${f.fixed}`).join(', ')}{urgentFix.length > 3 ? '…' : ''}</span></button>}
         <h3>Pourquoi ce niveau</h3>
         <ul className="why">{shown.map((r) => { const on = reasons.has(r); return <li key={r} className={on ? 'y' : ''}>{on ? <Check size={16} aria-hidden="true" /> : <Minus size={16} aria-hidden="true" />}{REASON[r]}<span className="sr">{on ? ' : oui' : ' : non'}</span></li>; })}</ul>
         <dl>
@@ -106,28 +119,27 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
             {p.fix ? <span className="fx"><ArrowUpCircle size={15} aria-hidden="true" />passer à <b>{p.fix}</b> ferme {pl(p.cves - p.unfixed, 'CVE', 'CVE')}{p.unfixed ? `, ${p.unfixed} sans correctif` : ''}</span>
               : p.cves ? <small>{pl(p.cves, 'CVE', 'CVE')}, sans version corrective connue</small> : <small>aucune CVE connue pour cette version</small>}
             {p.endOfSupport && <span className="fx eol"><Hourglass size={15} aria-hidden="true" />plus de support éditeur{p.eolFrom ? ` depuis le ${date(p.eolFrom)}` : ''}</span>}</li>)}</ul></>}
-        {findings && withFix.length > 0 && <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" />{pl(withFix.length, 'correctif disponible', 'correctifs disponibles')}, qui {withFix.length > 1 ? 'ferment' : 'ferme'} {pl(withFix.reduce((a, f) => a + f.findings.length, 0), 'faille', 'failles')}.</p>}
+        {findings && withFix.length > 0 && <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" />{pl(withFix.length, 'correctif disponible', 'correctifs disponibles')}, qui {withFix.length > 1 ? 'ferment' : 'ferme'} {pl(new Set(withFix.flatMap((f) => f.cves.map((x) => x.vulnerability))).size, 'CVE', 'CVE')}.</p>}
         {c.endOfSupport && <p className="nt warn">Le système de base n’est plus supporté : plus aucun correctif ne sortira pour lui.</p>}
       </>}
       {tab === 'fix' && <>
         {err && <Err>{err}</Err>}
         {!findings && !err && <p className="muted">Chargement…</p>}
         {findings && !fixes.length && <p className="muted">{c.verified ? 'Aucune faille ouverte.' : 'Aucun scan de la version en service : impossible de dire s’il y a des failles.'}</p>}
-        {fixes.slice(0, more).map((f) => { const tk = ticketsOf(f.findings, tickets); return <div key={f.key} className="fix">
-          <div className="fh"><Pill k={f.k} />{f.kev > 0 && <Kev n={f.kev} />}<span className="muted">{f.target}</span></div>
-          <strong>{f.pkg}</strong>
+        {fixes.slice(0, more).map((f) => { const tk = ticketsOf(f.findings, tickets), ok = f.findings.find(accepted), left = new Set(f.findings.filter((x) => tk.free.includes(x.id)).map((x) => x.vulnerability)).size; return <div key={f.key} className="fix">
+          <div className="fh"><Pill k={f.k} />{f.kev > 0 && <Kev n={f.kev} />}<span className="muted">{f.targets.join(', ')}</span></div>
+          <strong title={f.pkgs.join(', ')}>{f.pkgs.slice(0, 3).join(', ')}{f.pkgs.length > 3 ? ` et ${f.pkgs.length - 3} de plus` : ''}</strong>
           <p className="ex">{f.fixed ? <><Wrench size={15} aria-hidden="true" />{f.installed} → {f.fixed}</> : <><CircleSlash size={15} aria-hidden="true" />{f.installed}, aucun correctif</>}</p>
-          <p className="muted">{f.fixed ? `Ferme ${pl(f.findings.length, 'CVE', 'CVE')}` : pl(f.findings.length, 'CVE sans correctif', 'CVE sans correctif')}{f.epss >= 0.01 ? ` · EPSS max. ${pct(f.epss)}` : ''}{f.deadline && f.k < 3 ? ' · ' : ''}{f.k < 3 && <Due iso={f.deadline} />}</p>
-          <div className="cves">{f.findings.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: SEVI[x.severity] }} title={x.title}>{x.kev && <Flame size={12} aria-label="exploitée" />}{x.vulnerability}</button>)}{f.findings.length > 8 && <span className="more">+{f.findings.length - 8}</span>}</div>
-          {tk.tickets.length > 0 && <div className="badges">{tk.tickets.map((t) => <TicketTag key={t.id} t={t} />)}</div>}
-          {canTicket && tk.free.length > 0 && <label className="sw"><input type="checkbox" checked={picked.has(f.key)} onChange={() => pick(f.key)} /><span>Mettre dans un ticket{tk.free.length < f.findings.length ? ` (${pl(tk.free.length, 'CVE', 'CVE')} sans ticket)` : ''}<span className="sr"> : {f.pkg}, {f.target}</span></span></label>}
+          <p className="muted">{f.fixed ? `Ferme ${pl(f.cves.length, 'CVE', 'CVE')}` : pl(f.cves.length, 'CVE sans correctif', 'CVE sans correctif')}{f.epss >= 0.01 ? ` · EPSS max. ${pct(f.epss)}` : ''}{f.deadline && f.k < 3 ? ' · ' : ''}{f.k < 3 && <Due iso={f.deadline} />}</p>
+          <div className="cves">{f.cves.slice(0, 8).map((x) => <button key={x.vulnerability} onClick={() => goCve(x.vulnerability)} style={{ color: SEVI[x.severity] }} title={x.title}>{x.kev && <Flame size={12} aria-label="exploitée" />}{x.vulnerability}</button>)}{f.cves.length > 8 && <span className="more">+{f.cves.length - 8}</span>}</div>
+          {(tk.tickets.length > 0 || ok) && <div className="badges">{tk.tickets.map((t) => <TicketTag key={t.id} t={t} />)}{ok && <AcceptedTag f={ok} />}</div>}
+          {canDecide && tk.free.length > 0 && <label className="sw"><input type="checkbox" checked={picked.has(f.key)} onChange={() => pick(f.key)} /><span>Choisir{left < f.cves.length ? ` (${pl(left, 'CVE', 'CVE')} à décider)` : ''}<span className="sr"> : {f.pkgs.join(', ')}</span></span></label>}
         </div>; })}
         {fixes.length > more && <button className="btn sec" onClick={() => setMore(more + 40)}>Afficher plus ({fixes.length - more})</button>}
       </>}
     </div>
-    {tab === 'fix' && ids.length > 0 ? <div className="pf"><button className="btn" onClick={() => setAsking(true)}><TicketIcon size={17} aria-hidden="true" />Créer un ticket ({pl(picked.size, 'correctif', 'correctifs')})</button></div>
+    {tab === 'fix' && canDecide && chosen.length > 0 ? <div className="pf"><Decide findings={chosen.flatMap((f) => f.findings)} tickets={tickets} canWrite={canWrite} canAccept={canAccept} what={pl(chosen.filter((f) => ticketsOf(f.findings, tickets).free.length > 0).length, 'correctif', 'correctifs')} done={(levels) => { setAgain((n) => n + 1); if (levels) reload?.(); else reloadTickets?.(); }} /></div>
     : <div className="pf"><span className="muted">{c.exposure === 'unknown' ? 'Exposition inconnue : la règle de tri dit comment la compter.' : 'Exposition détectée par la source, à chaque collecte.'}</span></div>}
-    {asking && <TicketDialog ids={ids} project={tickets.project} close={() => { setAsking(false); }} created={() => { setAgain(again + 1); reloadTickets?.(); }} />}
   </>;
 }
 

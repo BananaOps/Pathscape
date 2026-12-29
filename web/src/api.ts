@@ -29,6 +29,7 @@ export interface Component {
   deadline: string | null;
   kev: number;
   levels: Partial<Record<Level, number>>;
+  accepted: number;
 }
 
 export type Level = 'urgent' | 'high' | 'planned' | 'watch' | 'none';
@@ -37,6 +38,10 @@ export type Exposure = 'exposed' | 'internal' | 'unknown';
 export interface Finding {
   id: number;
   ticketId: number | null;
+  acceptanceId: number | null;
+  acceptedUntil: string | null;
+  acceptedBy: string | null;
+  acceptedReason: string | null;
   source: string;
   componentId: number;
   component: string;
@@ -75,6 +80,7 @@ export interface Vulnerability {
   epss: number | null;
   epssPercentile: number | null;
   exposure: Exposure;
+  accepted: boolean;
   level: Level;
   reasons: string[];
 }
@@ -95,6 +101,7 @@ export interface Rules {
   confirmDeclarations: string;
   reachedThroughLinks: 'exposed' | 'internal';
   confirmLinks: string;
+  acceptMax: string;
 }
 
 export interface Source {
@@ -212,14 +219,26 @@ export const links = {
 };
 
 export type TicketState = 'still_open' | 'missing' | 'to_close' | 'pending' | 'to_verify' | 'open' | 'done';
-export interface Ticket { id: number; key: string; url: string; title: string; status: string; assignee: string; doneAt: string | null; checkedAt: string | null; error: string; createdAt: string; createdBy: string; findings: number; open: number; components: string[]; state: TicketState }
+export interface Ticket { id: number; key: string; url: string; title: string; status: string; assignee: string; doneAt: string | null; checkedAt: string | null; error: string; createdAt: string; createdBy: string; findings: number; linked: number; open: number; components: string[]; state: TicketState }
 export interface Tickets { enabled: boolean; project: string; tickets: Ticket[] }
 export interface TicketDraft { title: string; description: string; level: Level; deadline: string | null; components: number; vulnerabilities: number }
 export const tickets = {
   list: () => get<Tickets>('tickets'),
   preview: (findings: number[]) => send<TicketDraft>('POST', 'tickets/preview', { findings }),
   create: (findings: number[], title: string, note: string) => send<Ticket>('POST', 'tickets', { findings, title, note }),
+  link: (findings: number[], key: string) => send<Ticket>('POST', 'tickets/link', { findings, key }),
+  unlink: (id: number) => send<unknown>('POST', `tickets/${id}/unlink`),
 };
+
+export interface Acceptance { id: number; reason: string; until: string; createdAt: string; createdBy: string; revokedAt: string | null; revokedBy: string; state: 'active' | 'expired' | 'revoked'; findings: number; open: number; exploited: number; components: string[]; vulnerabilities: string[] }
+export const acceptances = {
+  list: () => get<Acceptance[]>('acceptances'),
+  create: (findings: number[], reason: string, until: string) => send<unknown>('POST', 'acceptances', { findings, reason, until }),
+  revoke: (id: number) => send<unknown>('POST', `acceptances/${id}/revoke`),
+};
+
+export interface RecentRisk { id: string; title: string; level: Level; deadline: string | null; kev: boolean; epss: number | null; fixable: boolean; exploited: boolean; day: string; components: { id: number; name: string; location: string; source: string }[]; ticketed: number; accepted: number }
+export interface RecentRisks { list: RecentRisk[]; total: number; first: number }
 
 export const products = {
   list: () => get<Product[]>('products'),
@@ -245,6 +264,7 @@ export const api = {
   me: () => get<Me>('me'),
   components: () => get<Component[]>('components'),
   findings: (id: number) => get<Finding[]>(`components/${id}/findings`),
+  recent: (q: { days: number; level: string; open: boolean; first: boolean }) => get<RecentRisks>(`recent?days=${q.days}${q.level ? '&level=' + q.level : ''}${q.open ? '&open=1' : ''}${q.first ? '&first=1' : ''}`),
   vulnerabilities,
   affected: (id: string) => get<Finding[]>(`vulnerabilities/${encodeURIComponent(id)}/findings`),
   sources: () => get<Source[]>('sources'),

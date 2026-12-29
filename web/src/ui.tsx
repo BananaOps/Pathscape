@@ -26,7 +26,7 @@ export const LV: Lv[] = [
   { name: 'Urgence', due: 'sous 72 h', ...colors('urgent'), i: Flame },
   { name: 'Prioritaire', due: 'sous 14 jours', ...colors('high'), i: TriangleAlert },
   { name: 'Planifié', due: 'au prochain cycle', ...colors('planned'), i: CalendarClock },
-  { name: 'Suivi', due: 'sans correctif, à surveiller', ...colors('watch'), i: Eye },
+  { name: 'Suivi', due: 'sans correctif, ou risque accepté', ...colors('watch'), i: Eye },
   { name: 'Rien à faire', due: 'aucune faille ouverte', ...colors('none'), i: CheckCircle2 },
   { name: 'Non vérifié', due: 'version en service jamais scannée', ...colors('unverified'), i: CircleHelp },
 ];
@@ -54,6 +54,7 @@ export const REASON: Record<string, string> = {
   critical: 'Critique pour l’activité',
   fix: 'Correctif disponible',
   no_fix: 'Aucun correctif',
+  accepted: 'Risque accepté',
   end_of_support: 'Plus de support éditeur',
 };
 

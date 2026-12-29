@@ -39,6 +39,7 @@ type Ticket struct {
 	CreatedAt  time.Time  `json:"createdAt" db:"created_at"`
 	CreatedBy  string     `json:"createdBy" db:"created_by"`
 	Findings   int        `json:"findings" db:"findings"`
+	Linked     int        `json:"linked" db:"linked"` // tied by hand, can be untied
 	Open       int        `json:"open" db:"open"`
 	SeenSince  bool       `json:"-" db:"seen_since"`
 	Components []string   `json:"components" db:"components"`
@@ -86,23 +87,79 @@ func (s *Store) ReserveTicket(ctx context.Context, ref, title string, findings [
 		if _, err := tx.Exec(ctx, `SELECT id FROM findings WHERE id = ANY($1) ORDER BY id FOR UPDATE`, findings); err != nil {
 			return err
 		}
-		var key string
-		err := tx.QueryRow(ctx, `SELECT t.key FROM tickets t JOIN ticket_findings tf ON tf.ticket_id = t.id
-			WHERE tf.finding_id = ANY($1) AND t.done_at IS NULL AND NOT t.missing ORDER BY t.id LIMIT 1`, findings).Scan(&key)
-		if err == nil {
-			return TicketedError{key}
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if err := free(ctx, tx, findings); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO tickets (ref, title, created_subject, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
 			ref, title, by.Subject, by.label()).Scan(&id); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO ticket_findings (ticket_id, finding_id) SELECT $1, unnest($2::bigint[])`, id, findings)
+		_, err := tx.Exec(ctx, `INSERT INTO ticket_findings (ticket_id, finding_id) SELECT $1, unnest($2::bigint[])`, id, findings)
 		return err
 	})
 	return id, err
+}
+
+// free refuses findings that are in a ticket not done yet.
+func free(ctx context.Context, tx pgx.Tx, findings []int64) error {
+	var key string
+	err := tx.QueryRow(ctx, `SELECT t.key FROM tickets t JOIN ticket_findings tf ON tf.ticket_id = t.id
+		WHERE tf.finding_id = ANY($1) AND t.done_at IS NULL AND NOT t.missing ORDER BY t.id LIMIT 1`, findings).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return TicketedError{key}
+}
+
+// LinkTicket ties findings to a ticket that exists in the tracker: t holds
+// what was just read there. The findings join the ticket if we know it.
+func (s *Store) LinkTicket(ctx context.Context, t Ticket, findings []int64, by Author) (int64, error) {
+	var id int64
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT id FROM findings WHERE id = ANY($1) ORDER BY id FOR UPDATE`, findings); err != nil {
+			return err
+		}
+		// Two links to the same new ticket at once must make one row.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('ticket ' || $1, 0))`, t.Key); err != nil {
+			return err
+		}
+		if err := free(ctx, tx, findings); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT id FROM tickets WHERE key = $1 ORDER BY id LIMIT 1`, t.Key).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = tx.QueryRow(ctx, `INSERT INTO tickets (ref, key, url, title, created_subject, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+				t.Ref, t.Key, t.URL, t.Title, by.Subject, by.label()).Scan(&id)
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE tickets SET status = $2, assignee = $3, done_at = NULL, missing = false, checked_at = now(), error = '' WHERE id = $1`, id, t.Status, t.Assignee); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO ticket_findings (ticket_id, finding_id, linked) SELECT $1, unnest($2::bigint[]), true ON CONFLICT DO NOTHING`, id, findings)
+		return err
+	})
+	return id, err
+}
+
+// UnlinkTicket unties the findings tied by hand to a ticket, and forgets the
+// ticket if nothing is left. Nothing changes in the tracker.
+func (s *Store) UnlinkTicket(ctx context.Context, id int64) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM ticket_findings WHERE ticket_id = $1 AND linked`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM tickets t WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM ticket_findings WHERE ticket_id = t.id)`, id)
+		return err
+	})
 }
 
 // ConfirmTicket records the ticket the tracker created.
@@ -157,7 +214,7 @@ func (s *Store) TicketsToRead(ctx context.Context) ([]Ticket, error) {
 func (s *Store) tickets(ctx context.Context, where string) ([]Ticket, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.ref, t.key, t.url, t.title, t.status, t.assignee, t.done_at, t.missing, t.checked_at, t.error, t.created_at, t.created_by,
-			count(f.id)::int AS findings, (count(f.id) FILTER (WHERE f.closed_at IS NULL))::int AS open,
+			count(f.id)::int AS findings, (count(f.id) FILTER (WHERE tf.linked))::int AS linked, (count(f.id) FILTER (WHERE f.closed_at IS NULL))::int AS open,
 			coalesce(bool_or(f.closed_at IS NULL AND f.last_seen > t.done_at), false) AS seen_since,
 			coalesce(array_agg(DISTINCT c.name) FILTER (WHERE c.id IS NOT NULL), '{}') AS components
 		FROM tickets t LEFT JOIN ticket_findings tf ON tf.ticket_id = t.id

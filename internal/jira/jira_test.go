@@ -77,3 +77,14 @@ func TestDraft(t *testing.T) {
 		t.Fatal(len(got))
 	}
 }
+
+func TestParseKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"OPS-12": "OPS-12", " ops-12 ": "OPS-12", "https://jira.example.org/browse/OPS-12": "OPS-12", "https://jira.example.org/browse/OPS-12/?focus=1": "OPS-12",
+		"https://jira.example.org/jira/software/projects/OPS/boards/1?selectedIssue=OPS-12": "OPS-12", "OPS": "", "": "", "../OPS-12?x": "", "https://jira.example.org/": "",
+	} {
+		if got, ok := ParseKey(in); ok != (want != "") || ok && got != want {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
+	}
+}

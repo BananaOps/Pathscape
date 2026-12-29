@@ -23,6 +23,7 @@ type ticketInput struct {
 	Findings []int64 `json:"findings"`
 	Title    string  `json:"title"`
 	Note     string  `json:"note"`
+	Key      string  `json:"key"` // to link: the key or the address
 }
 
 func (a *server) ticketRoutes(mux *http.ServeMux) {
@@ -46,6 +47,18 @@ func (a *server) ticketRoutes(mux *http.ServeMux) {
 		return d, err
 	}))
 	mux.HandleFunc("POST /api/v1/tickets", a.write(a.createTicket))
+	mux.HandleFunc("POST /api/v1/tickets/link", a.write(a.linkTicket))
+	mux.HandleFunc("POST /api/v1/tickets/{id}/unlink", a.write(func(r *http.Request, by store.Author) (any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.store.UnlinkTicket(r.Context(), id); err != nil {
+			return nil, err
+		}
+		a.log.Info("ticket unlinked", "id", id, "by", by.Subject)
+		return map[string]bool{"unlinked": true}, nil
+	}))
 }
 
 func (a *server) ticketInput(r *http.Request) (ticketInput, error) {
@@ -90,6 +103,59 @@ func (a *server) draft(ctx context.Context, in ticketInput) (jira.Draft, []int64
 	return d, ids, nil
 }
 
+func newRef() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return "patchscape-" + hex.EncodeToString(b)
+}
+
+// linkTicket ties findings to a ticket people made themselves, in any
+// project our account sees. Nothing is written in Jira.
+func (a *server) linkTicket(r *http.Request, by store.Author) (any, error) {
+	in, err := a.ticketInput(r)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := jira.ParseKey(in.Key)
+	if !ok {
+		return nil, badRequest{errors.New("give the key of the ticket, such as OPS-123, or its address")}
+	}
+	open, err := a.store.OpenFindings(r.Context(), in.Findings)
+	if err != nil {
+		return nil, err
+	}
+	if len(open) == 0 {
+		return nil, badRequest{errors.New("these findings are closed already")}
+	}
+	ids := make([]int64, len(open))
+	for i, f := range open {
+		ids[i] = f.ID
+	}
+	st, err := a.jira.Read(r.Context(), key)
+	var no *jira.RefusedError
+	switch {
+	case errors.Is(err, jira.ErrGone):
+		return nil, badRequest{errors.New(key + " does not exist, or the account of Patchscape cannot see it")}
+	case errors.As(err, &no):
+		return nil, badRequest{no}
+	case err != nil:
+		a.log.Error("read ticket", "key", key, "error", err)
+		return nil, badRequest{errors.New("Jira did not answer, try again")}
+	case st.DoneAt != nil:
+		return nil, badRequest{errors.New(st.Key + " is done already")}
+	}
+	id, err := a.store.LinkTicket(r.Context(), store.Ticket{Ref: newRef(), Key: st.Key, URL: a.jira.Browse(st.Key), Title: jira.Title(st.Title), Status: st.Status, Assignee: st.Assignee}, ids, by)
+	var taken store.TicketedError
+	if errors.As(err, &taken) {
+		return nil, badRequest{taken}
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.log.Info("ticket linked", "key", st.Key, "findings", len(ids), "by", by.Subject)
+	return a.store.Ticket(r.Context(), id)
+}
+
 func (a *server) createTicket(r *http.Request, by store.Author) (any, error) {
 	in, err := a.ticketInput(r)
 	if err != nil {
@@ -102,9 +168,7 @@ func (a *server) createTicket(r *http.Request, by store.Author) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	ref := "patchscape-" + hex.EncodeToString(b)
+	ref := newRef()
 	id, err := a.store.ReserveTicket(ctx, ref, d.Title, ids, by)
 	var taken store.TicketedError
 	if errors.As(err, &taken) {

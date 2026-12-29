@@ -88,6 +88,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	a.linkRoutes(mux)
 	a.contextRoutes(mux)
 	a.ticketRoutes(mux)
+	a.decisionRoutes(mux)
 	a.digestRoutes(mux, au.PublicURL())
 	a.mcpRoutes(mux, mux)
 	// Browsers send the session cookie with every request: refuse changes
@@ -124,11 +125,12 @@ func (a *server) read(get func(*http.Request) (any, error)) http.HandlerFunc {
 		r = r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
 		v, err := get(r)
 		var bad badRequest
+		var role badRole
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			fail(w, http.StatusNotFound, "not found")
 			return
-		case errors.Is(err, errRole):
+		case errors.As(err, &role):
 			fail(w, http.StatusForbidden, err.Error())
 			return
 		case errors.As(err, &bad):

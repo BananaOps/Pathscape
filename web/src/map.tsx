@@ -284,11 +284,11 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
   const act = useRef({ pick, zoomTo }); act.current = { pick, zoomTo };
   const scene = useMemo(() => <>
         {regions.length > 1 && regions.map((r) => {
-          const a = iso(r.x, r.y), b = iso(r.x + r.w, r.y), d = iso(r.x + r.w, r.y + r.h), e = iso(r.x, r.y + r.h), q = 22, t = iso(r.x + 0.3, r.y + 0.35);
+          const a = iso(r.x, r.y), b = iso(r.x + r.w, r.y), d = iso(r.x + r.w, r.y + r.h), e = iso(r.x, r.y + r.h), q = 22, t = iso(r.x + 0.58, r.y + r.h - 0.25), size = Math.min(52, 22 / zq, ((r.h - 0.5) * P - 40) / (r.name.length * 0.62));
           return <g key={r.name} pointerEvents="none">
             <path fill="var(--map-plate-side)" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
             <path fill="var(--map-plate)" stroke="var(--map-plate-line)" strokeWidth="2" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 -.5 .866 .5 ${t[0]} ${t[1]})`} color="var(--sun)"><Ico i={r.name === 'declared' ? Package : kubernetesLogo} size={30} y={-24} /><text x="40" y="0" fontSize={Math.min(90, 22 / zq)} fontWeight="800" fill="var(--map-ink)">{r.name}</text></g>
+            {!compact && <g transform={`matrix(.866 -.5 .866 .5 ${t[0]} ${t[1]})`} color="var(--sun)"><Ico i={r.name === 'declared' ? Package : kubernetesLogo} size={30} y={-24} /><text x="40" y="0" fontSize={size} fontWeight="800" fill="var(--map-ink)">{r.name}</text></g>}
           </g>;
         })}
         {zones.map((z) => {
@@ -296,7 +296,7 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
           return <g key={z.id}>
             <path fill="var(--map-zone-side)" d={D([e, d, b, [b[0], b[1] + q], [d[0], d[1] + q], [e[0], e[1] + q]])} />
             <path fill="var(--map-zone)" stroke="var(--map-zone-line)" strokeWidth="1.5" d={D([a, b, d, e])} />
-            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="var(--map-ink)"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} />{!compact && <text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, zq * 1.4))} fontWeight="700" fill="var(--map-ink)">{z.name}<tspan dx="10" fontWeight="500" fontSize="13" fill="var(--map-ink-soft)">{z.sub}</tspan></text>}</g>
+            <g transform={`matrix(.866 .5 -.866 .5 ${t[0]} ${t[1]})`} pointerEvents="none" color="var(--map-ink)"><Ico i={z.sub === 'declared' ? Package : kubernetesLogo} size={18} y={-13} />{!compact && <text x="26" y="1" fontSize={Math.min(22, 13 / Math.min(1, zq * 1.4), (z.w * P - 40) / (z.name.length * 0.62))} fontWeight="700" fill="var(--map-ink)">{z.name}{regions.length < 2 && <tspan dx="10" fontWeight="500" fontSize="13" fill="var(--map-ink-soft)">{z.sub}</tspan>}</text>}</g>
           </g>;
         })}
         {paths && compact && zedges.map((e, i) => {
@@ -338,6 +338,13 @@ export function MapView({ list, all, sel, open, me, links, reloadLinks, maxAge =
               {urgent > 0 && <><rect x={w / 2 - 38} y="-28" width="32" height="22" rx="7" fill={LV[k < 2 ? k : 1].c} /><text x={w / 2 - 22} y="-12" textAnchor="middle" fontSize="13" fontWeight="700" fill={LV[k < 2 ? k : 1].t}>{urgent}</text></>}
             </g>}
           </g>;
+        })}
+        {compact && regions.length > 1 && regions.map((r) => {
+          // From afar, the name of a source hangs at the front corner of its
+          // plate, at a size that does not change with the zoom.
+          const p = iso(r.x + r.w, r.y + r.h), name = r.name.length > 24 ? r.name.slice(0, 23) + '…' : r.name, w = name.length * 7.6 + 18;
+          return <g key={r.name} pointerEvents="none" style={{ transform: `translate(${p[0]}px,${p[1]}px) scale(${1 / zq})` }}>
+            <rect x={-w / 2} y="-12" width={w} height="22" rx="7" fill="var(--sun)" /><text y="4" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--ink)">{name}</text></g>;
         })}
         {!compact && nodes.map(({ n, x, y }) => {
           const p = iso(x, y), on = sel === n.id, off = !shown.has(n.id);

@@ -36,10 +36,13 @@ type Component struct {
 	Low        int        `json:"low" db:"low"`
 	Unknown    int        `json:"unknown" db:"unknown"`
 	// Filled from the triage rules, not stored.
-	Level    string         `json:"level" db:"-"`
-	Reasons  []string       `json:"reasons" db:"-"`
-	Deadline *time.Time     `json:"deadline" db:"-"`
-	KEV      int            `json:"kev" db:"-"`
+	Level    string     `json:"level" db:"-"`
+	Reasons  []string   `json:"reasons" db:"-"`
+	Deadline *time.Time `json:"deadline" db:"-"`
+	KEV      int        `json:"kev" db:"-"`
+	// Accepted counts the vulnerabilities whose risk is accepted: they no
+	// longer count in the level, the deadline nor KEV.
+	Accepted int            `json:"accepted" db:"-"`
 	Levels   map[string]int `json:"levels" db:"-"`
 	// For each product in the component, the version that closes its CVEs.
 	ProductFixes []ProductFix `json:"productFixes" db:"-"`
@@ -108,6 +111,11 @@ type Finding struct {
 	Owner         string     `json:"owner" db:"owner"`
 	// TicketID is the last ticket made for this finding.
 	TicketID *int64 `json:"ticketId" db:"ticket_id"`
+	// The acceptance in force, if any.
+	AcceptanceID   *int64     `json:"acceptanceId" db:"acceptance_id"`
+	AcceptedUntil  *time.Time `json:"acceptedUntil" db:"accepted_until"`
+	AcceptedBy     *string    `json:"acceptedBy" db:"accepted_by"`
+	AcceptedReason *string    `json:"acceptedReason" db:"accepted_reason"`
 	// Filled from the triage rules, not stored.
 	Level    string     `json:"level" db:"-"`
 	Reasons  []string   `json:"reasons" db:"-"`
@@ -120,9 +128,10 @@ const findingsSQL = `
 		k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, e.score::float8 AS epss, e.percentile::float8 AS epss_percentile, (t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support, c.exposure, EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached,
 		coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false) AS business_critical,
 		coalesce((SELECT x.owner FROM component_context x WHERE x.component_id = c.id), '') AS owner,
-		(SELECT max(tf.ticket_id) FROM ticket_findings tf WHERE tf.finding_id = f.id) AS ticket_id
+		(SELECT max(tf.ticket_id) FROM ticket_findings tf WHERE tf.finding_id = f.id) AS ticket_id,
+		af.acceptance_id, af.until AS accepted_until, af.created_by AS accepted_by, af.reason AS accepted_reason
 	FROM findings f JOIN targets t ON t.id = f.target_id JOIN components c ON c.id = t.component_id
-	LEFT JOIN target_support ts ON ts.target_id = t.id
+	LEFT JOIN target_support ts ON ts.target_id = t.id LEFT JOIN accepted_findings af ON af.finding_id = f.id
 	JOIN vulnerabilities v ON v.id = f.vulnerability_id
 	LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
 	WHERE f.closed_at IS NULL AND `
@@ -197,6 +206,9 @@ type Vulnerability struct {
 	Exposure string `json:"exposure" db:"exposure"`
 	Reached  bool   `json:"reached" db:"reached"`
 	Critical bool   `json:"businessCritical" db:"business_critical"`
+	// Accepted: on every component it reaches. Otherwise exposure and the
+	// rest speak of the others only.
+	Accepted bool `json:"accepted" db:"accepted"`
 	// Filled from the triage rules, not stored.
 	Level   string   `json:"level" db:"-"`
 	Reasons []string `json:"reasons" db:"-"`
@@ -215,19 +227,21 @@ func (s *Store) Vulnerabilities(ctx context.Context) ([]Vulnerability, error) {
 			SELECT f.vulnerability_id, p.component_id,
 				min(array_position(ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'], f.severity)) AS severity, max(f.score) AS score,
 				bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at,
-				min(CASE p.exposure WHEN 'exposed' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END) AS exposure, bool_or(p.reached) AS reached, bool_or(p.critical) AS critical
-			FROM findings f JOIN place p ON p.target_id = f.target_id
+				min(CASE p.exposure WHEN 'exposed' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END) AS exposure, bool_or(p.reached) AS reached, bool_or(p.critical) AS critical, bool_and(af.finding_id IS NOT NULL) AS accepted
+			FROM findings f JOIN place p ON p.target_id = f.target_id LEFT JOIN accepted_findings af ON af.finding_id = f.id
 			WHERE f.closed_at IS NULL GROUP BY f.vulnerability_id, p.component_id
 		), g AS MATERIALIZED (
 			SELECT vulnerability_id, min(severity) AS severity, max(score) AS score, count(*)::int AS components, bool_or(fixable) AS fixable,
-				min(opened_at) AS opened_at, min(exposure) AS exposure, bool_or(reached) AS reached, bool_or(critical) AS critical
+				min(opened_at) AS opened_at, coalesce(min(exposure) FILTER (WHERE NOT accepted), min(exposure)) AS exposure,
+				coalesce(bool_or(reached) FILTER (WHERE NOT accepted), bool_or(reached)) AS reached,
+				coalesce(bool_or(critical) FILTER (WHERE NOT accepted), bool_or(critical)) AS critical, bool_and(accepted) AS accepted
 			FROM one GROUP BY vulnerability_id
 		)
 		SELECT v.id, v.title, v.link, (ARRAY['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'])[g.severity] AS severity,
 			g.score, g.components, g.fixable, g.opened_at,
 			k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, coalesce(k.ransomware, false) AS ransomware,
 			e.score::float8 AS epss, e.percentile::float8 AS epss_percentile,
-			(ARRAY['exposed','unknown','internal'])[g.exposure] AS exposure, g.reached, g.critical AS business_critical
+			(ARRAY['exposed','unknown','internal'])[g.exposure] AS exposure, g.reached, g.critical AS business_critical, g.accepted
 		FROM g JOIN vulnerabilities v ON v.id = g.vulnerability_id
 		LEFT JOIN kev k ON k.cve_id = v.id LEFT JOIN epss e ON e.cve_id = v.id
 		ORDER BY g.severity, g.components DESC, g.score DESC NULLS LAST, v.id`)
@@ -245,14 +259,15 @@ type Facts struct {
 	EPSS        *float64   `db:"epss"`
 	Fixable     bool       `db:"fixable"`
 	OpenedAt    time.Time  `db:"opened_at"`
+	Accepted    bool       `db:"accepted"`
 }
 
 // OpenFacts returns one row for each open vulnerability of each component.
 func (s *Store) OpenFacts(ctx context.Context) ([]Facts, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.component_id, k.cve_id IS NOT NULL AS kev, k.date_added::timestamptz AS kev_added, max(e.score)::float8 AS epss,
-			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at
-		FROM findings f JOIN targets t ON t.id = f.target_id
+			bool_or(f.fixed <> '') AS fixable, min(f.opened_at) AS opened_at, bool_and(af.finding_id IS NOT NULL) AS accepted
+		FROM findings f JOIN targets t ON t.id = f.target_id LEFT JOIN accepted_findings af ON af.finding_id = f.id
 		LEFT JOIN kev k ON k.cve_id = f.vulnerability_id LEFT JOIN epss e ON e.cve_id = f.vulnerability_id
 		WHERE f.closed_at IS NULL AND t.gone_at IS NULL
 		GROUP BY t.component_id, f.vulnerability_id, k.cve_id, k.date_added`)
