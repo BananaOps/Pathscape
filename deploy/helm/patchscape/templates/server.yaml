@@ -56,6 +56,10 @@ spec:
             - name: PATCHSCAPE_OIDC_AUDIENCE
               value: {{ . | quote }}
             {{- end }}
+            {{- with .mcpScopes }}
+            - name: PATCHSCAPE_MCP_SCOPES
+              value: {{ join " " . | quote }}
+            {{- end }}
             {{- with .sessionTtl }}
             - name: PATCHSCAPE_SESSION_TTL
               value: {{ . | quote }}

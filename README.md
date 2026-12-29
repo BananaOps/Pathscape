@@ -84,6 +84,7 @@ Any OpenID Connect provider works. Register a confidential client with the redir
 | `POST /api/v1/products/{id}/confirm` | Confirm that the declared version is still the one in service |
 | `GET /api/v1/products/{id}/events` | Who changed a declaration, and how |
 | `GET /api/v1/cpe?q=` | Product names of the NVD dictionary, to declare a product |
+| `POST /mcp` | MCP over HTTP, with an access token of the provider: see [Ask from Claude](#ask-from-claude-mcp) |
 | `GET /api/v1/digest` | The weekly summary: components by level, past their deadline, new findings of the week, end of support, five components to fix first, and its text |
 | `GET /api/v1/inventory` | Products in service, recognized in images or declared: each version with the components that run it, its open CVEs and the version that fixes them |
 | `GET /api/v1/links`, `POST /api/v1/links`, `POST /api/v1/links/{id}/confirm`, `DELETE /api/v1/links/{id}` | Links drawn between components: who calls whom (writing: ops, security, admin). Internet reaches a component along them, which the triage counts as exposure by default |
@@ -107,22 +108,28 @@ Once a week the server sends the state of the inventory to a channel: components
 
 ## Ask from Claude (MCP)
 
-`patchscape mcp` lets an assistant such as Claude Code query the inventory: summary, components, one component and its CVEs, one CVE and what it touches, products and their end of support, health of the sources. It runs on your machine, reads the API of a server with your rights, and changes nothing.
+The server answers MCP at `/mcp`: an assistant such as Claude Code can query the inventory with the rights of the person, and change nothing. Tools: `summary`, `list_components`, `component` (and its CVEs), `cve` (and what it touches), `products` (with end of support), `sources`.
+
+It stays on OpenID Connect: the client sends an access token of your provider, checked like any other, and there is no token of Patchscape. A client without a token gets `401` with the address of the protected resource metadata (`/.well-known/oauth-protected-resource/mcp`, RFC 9728), which names your provider; it signs the person in there with OAuth 2.1 and PKCE, as MCP clients do.
+
+At the provider, register a public client for MCP clients: authorization code with PKCE, redirect addresses on `http://localhost` and `http://127.0.0.1` (any port), and tokens whose audience is Patchscape (`server.oidc.audience`, the client of Patchscape by default):
+
+- **Keycloak:** a public client with an audience mapper to the Patchscape client and the same groups mapper. `testdata/keycloak` has one, `patchscape-mcp`.
+- **Entra ID:** expose a scope on the Patchscape application (`api://<application>/access`), set it in `server.oidc.mcpScopes`, and allow the MCP client to ask for it. Tokens then carry `aud` = the application: set it in `server.oidc.audience`.
 
 ```sh
-claude mcp add patchscape \
-  -e PATCHSCAPE_SERVER=https://patchscape.example.org \
-  -e PATCHSCAPE_TOKEN_COMMAND='<command that prints an access token of your provider>' \
-  -- patchscape mcp
+claude mcp add --transport http patchscape https://patchscape.example.org/mcp
 ```
 
-An access token of the provider lasts minutes: `PATCHSCAPE_TOKEN_COMMAND` gives a fresh one when the server refuses the last. For a trial, `PATCHSCAPE_TOKEN` can hold the read token. Then ask: "Which exposed components have an exploited flaw?", "Which products run past their end of support?".
+then sign in when Claude Code asks; give it the client identifier of the public client if your provider does not let clients register themselves. A token you already have works too: `--header "Authorization: Bearer <access token>"`. Then ask: "Which exposed components have an exploited flaw?", "Which products run past their end of support?".
+
+Without network access to the server, `patchscape mcp` serves the same tools over stdio and reads the API with `PATCHSCAPE_TOKEN`, or with `PATCHSCAPE_TOKEN_COMMAND`, a command that prints a fresh access token.
 
 ## Known limits
 
 - Exposure is detected on Kubernetes only, and criticality is not recorded yet. Ingress classes whose controller publishes no address must be described in `collector.ingressClasses`; until then their backends count as exposed.
 - The server downloads the KEV catalogue, the EPSS file and the endoflife.date product list from the Internet every day; set mirrors or turn it off in the chart (`server.feeds`).
-- MCP reads only, over stdio on the user's machine. MCP over HTTP, signed in through the provider, comes later.
+- MCP reads only: context changes through MCP come later.
 - NVD adds product data to new CVEs with a delay of days or weeks: a recent CVE of a declared product can be missing.
 - Roles are read; ops, security and admin can declare products, the other changes come next: changes (context, tickets, accepted risks) come next. See [Access](docs/design.md#access).
 - The control plane and node reports of Trivy Operator are not read yet.

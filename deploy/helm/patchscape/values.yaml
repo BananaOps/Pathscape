@@ -48,6 +48,9 @@ server:
       admin: []
     # Audience of access tokens sent by scripts and MCP clients. Default: clientId.
     audience: ""
+    # Scopes an MCP client asks the provider for, to call /mcp. Entra ID:
+    # [api://<application>/<scope>]. Keycloak: often none.
+    mcpScopes: []
     sessionTtl: 12h
   # Triage rules: thresholds and deadlines. Empty: the built-in defaults,
   # shown by GET /api/v1/triage. Example:

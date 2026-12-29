@@ -70,8 +70,10 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	a.productRoutes(mux)
 	a.linkRoutes(mux)
 	a.digestRoutes(mux, au.PublicURL())
+	a.mcpRoutes(mux, mux)
 	// Browsers send the session cookie with every request: refuse changes
-	// that come from another site. Collectors send no such headers.
+	// that come from another site. Collectors and MCP clients send no such
+	// headers.
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 

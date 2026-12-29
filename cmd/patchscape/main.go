@@ -39,7 +39,8 @@ const usage = `Usage: patchscape <command>
   source <name>   create a source, or replace its token
   feeds           download the public feeds (KEV, EPSS, endoflife.date) once
   digest          send the weekly summary now
-  mcp             answer an MCP client over stdio, with the read API of a server
+  mcp             answer an MCP client over stdio, with the read API of a server; the
+                  server itself answers MCP over HTTP at /mcp
 
 Environment:
   PATCHSCAPE_DATABASE_URL   PostgreSQL address (serve, source)
@@ -76,6 +77,7 @@ Environment:
                             sender, and recipients separated by commas (serve, digest)
   PATCHSCAPE_DIGEST_SCHEDULE day and time of the summary, "Mon 08:00" by default (serve)
   PATCHSCAPE_DIGEST_TZ      time zone of the schedule, such as Europe/Paris; UTC by default (serve)
+  PATCHSCAPE_MCP_SCOPES     scopes an MCP client asks the provider for, separated by spaces (serve)
   PATCHSCAPE_TOKEN          token for the read API: an access token of the provider, or the read token (mcp)
   PATCHSCAPE_TOKEN_COMMAND  command that prints a fresh token, run again when the server refuses it (mcp)
 `
@@ -160,7 +162,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		Issuer: os.Getenv("PATCHSCAPE_OIDC_ISSUER"), ClientID: os.Getenv("PATCHSCAPE_OIDC_CLIENT_ID"),
 		ClientSecret: os.Getenv("PATCHSCAPE_OIDC_CLIENT_SECRET"), PublicURL: os.Getenv("PATCHSCAPE_PUBLIC_URL"),
 		Audience: os.Getenv("PATCHSCAPE_OIDC_AUDIENCE"), RolesClaim: os.Getenv("PATCHSCAPE_OIDC_ROLES_CLAIM"),
-		RoleMap: roleMap, ReadToken: os.Getenv("PATCHSCAPE_READ_TOKEN"),
+		RoleMap: roleMap, ReadToken: os.Getenv("PATCHSCAPE_READ_TOKEN"), MCPScopes: strings.Fields(os.Getenv("PATCHSCAPE_MCP_SCOPES")),
 	}
 	if v := os.Getenv("PATCHSCAPE_SESSION_TTL"); v != "" {
 		if cfg.SessionTTL, err = time.ParseDuration(v); err != nil {
@@ -215,8 +217,9 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if prod != nil {
 		p = prod
 	}
+	api.Version = version
 	apiHandler, mux := api.New(s, log, au, rules, p), http.NewServeMux()
-	for _, p := range []string{"/api/", "/auth/", "/healthz", "/readyz"} {
+	for _, p := range []string{"/api/", "/auth/", "/healthz", "/readyz", "/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/"} {
 		mux.Handle(p, apiHandler)
 	}
 	mux.Handle("/", api.Static(dist))

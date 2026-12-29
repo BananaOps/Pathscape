@@ -63,6 +63,9 @@ type Config struct {
 	// PublicURL is the address of Patchscape in a browser, without a trailing
 	// slash. The provider sends people back to PublicURL/auth/callback.
 	PublicURL string
+	// Scopes an MCP client asks the provider for, to call /mcp: shown in the
+	// protected resource metadata. Entra ID: api://<application>/<scope>.
+	MCPScopes []string
 	// Audience of the access tokens sent by scripts and MCP clients.
 	// Default: ClientID.
 	Audience string
@@ -159,6 +162,12 @@ func New(cfg Config, s Sessions, log *slog.Logger) (*Auth, error) {
 
 // SSO tells if single sign-on is configured.
 func (a *Auth) SSO() bool { return a.cfg.Issuer != "" }
+
+// Issuer is the OpenID Connect provider, empty without single sign-on.
+func (a *Auth) Issuer() string { return a.cfg.Issuer }
+
+// MCPScopes are the scopes an MCP client asks for.
+func (a *Auth) MCPScopes() []string { return a.cfg.MCPScopes }
 
 // PublicURL is the address of Patchscape in a browser, empty if unknown.
 func (a *Auth) PublicURL() string { return strings.TrimSuffix(a.cfg.PublicURL, "/") }
