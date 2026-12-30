@@ -120,6 +120,8 @@ type Finding struct {
 	Level    string     `json:"level" db:"-"`
 	Reasons  []string   `json:"reasons" db:"-"`
 	Deadline *time.Time `json:"deadline" db:"-"`
+	// Upgrade of the product, filled for the text of a ticket.
+	Upgrade *Upgrade `json:"-" db:"-"`
 }
 
 const findingsSQL = `
@@ -285,6 +287,8 @@ type ProductTarget struct {
 	Location    string `json:"location" db:"location"`
 	Source      string `json:"source" db:"source"`
 	Exposure    string `json:"exposure" db:"exposure"`
+	Reached     bool   `json:"reached" db:"reached"`
+	Critical    bool   `json:"businessCritical" db:"business_critical"`
 	Name        string `json:"name" db:"name"`
 	Version     string `json:"version" db:"version"`
 	Product     string `json:"product" db:"product"`
@@ -295,14 +299,17 @@ type ProductTarget struct {
 	EOLFrom      *time.Time `json:"eolFrom" db:"eol_from"`
 	Latest       *string    `json:"latest" db:"latest"`
 	EndOfSupport bool       `json:"endOfSupport" db:"end_of_support"`
+	EOLProduct   *string    `json:"-" db:"eol_product"`
 }
 
 // ProductTargets lists the products recognized or declared in running
 // components.
 func (s *Store) ProductTargets(ctx context.Context) ([]ProductTarget, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id AS component_id, c.name AS component, c.kind, c.location, s.name AS source, c.exposure,
+			EXISTS (SELECT 1 FROM reached r WHERE r.id = c.id) AS reached,
+			coalesce((SELECT x.critical FROM component_context x WHERE x.component_id = c.id), false) AS business_critical,
 			t.name, t.version, t.product, t.verified, ts.release, ts.eol_from::timestamptz AS eol_from, ts.latest,
-			(t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support
+			(t.end_of_support OR coalesce(ts.eol, false)) AS end_of_support, ts.eol_product
 		FROM targets t JOIN components c ON c.id = t.component_id JOIN sources s ON s.id = c.source_id
 		LEFT JOIN target_support ts ON ts.target_id = t.id
 		WHERE t.product <> '' AND t.gone_at IS NULL AND c.gone_at IS NULL
@@ -311,6 +318,37 @@ func (s *Store) ProductTargets(ctx context.Context) ([]ProductTarget, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByName[ProductTarget])
+}
+
+// Branch is a release cycle of a product in service, from endoflife.date.
+type Branch struct {
+	CPE     string     `db:"cpe"`     // part:vendor:product
+	Product string     `db:"product"` // its name on endoflife.date
+	Release string     `db:"release"`
+	EOLFrom *time.Time `db:"eol_from"`
+	EOL     bool       `db:"eol"`
+	LTS     bool       `db:"lts"`
+	Latest  string     `db:"latest"`
+}
+
+// Branches lists every cycle of the products in service.
+func (s *Store) Branches(ctx context.Context) ([]Branch, error) {
+	rows, err := s.pool.Query(ctx, `SELECT p.product AS cpe, e.product, e.release, e.eol_from::timestamptz AS eol_from,
+			(e.is_eol OR coalesce(e.eol_from <= current_date, false)) AS eol, e.lts, e.latest
+		FROM (SELECT DISTINCT product FROM targets WHERE product <> '' AND gone_at IS NULL) p
+		JOIN eol_releases e ON e.cpe @> ARRAY[p.product]`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[Branch])
+}
+
+// Upgrade is the version to move to when a branch is no longer supported, or
+// not for long. Until is empty when its end is not announced.
+type Upgrade struct {
+	Release string     `json:"release"`
+	Version string     `json:"version"`
+	Until   *time.Time `json:"until,omitempty"`
 }
 
 // ProductFindings lists the open findings of products.
@@ -331,4 +369,14 @@ type ProductFix struct {
 	EndOfSupport bool       `json:"endOfSupport"`
 	EOLFrom      *time.Time `json:"eolFrom,omitempty"`
 	Latest       string     `json:"latest,omitempty"`
+	Upgrade      *Upgrade   `json:"upgrade,omitempty"`
+}
+
+// Advice is the version to install: of a supported branch first, else the one
+// that closes the CVEs.
+func (f ProductFix) Advice() string {
+	if f.Upgrade != nil {
+		return f.Upgrade.Version
+	}
+	return f.Fix
 }

@@ -92,6 +92,19 @@ func (a *server) draft(ctx context.Context, in ticketInput) (jira.Draft, []int64
 	if len(list) == 0 {
 		return jira.Draft{}, nil, badRequest{errors.New("these findings are closed already")}
 	}
+	if slices.ContainsFunc(list, func(f store.Finding) bool { return f.Product != "" }) {
+		fixes, err := a.productFixes(ctx)
+		if err != nil {
+			return jira.Draft{}, nil, err
+		}
+		for i := range list {
+			for _, x := range fixes[list[i].ComponentID] {
+				if x.Product == list[i].Product {
+					list[i].Upgrade = x.Upgrade
+				}
+			}
+		}
+	}
 	d := a.jira.Draft(a.decideFindings(list), a.auth.PublicURL(), in.Note)
 	if t := jira.Title(in.Title); t != "" {
 		d.Title = t

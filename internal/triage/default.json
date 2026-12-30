@@ -11,5 +11,6 @@
   "reachedThroughLinks": "exposed",
   "confirmLinks": "4380h",
   "acceptMax": "4380h",
-  "firstInventory": "24h"
+  "firstInventory": "24h",
+  "supportWarning": "4380h"
 }

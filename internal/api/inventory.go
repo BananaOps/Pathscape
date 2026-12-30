@@ -46,12 +46,15 @@ type ProductVersion struct {
 	Level   string `json:"level"`
 	// Support, from endoflife.date: the cycle, the date its support ends and
 	// its latest version. Unknown when endoflife.date does not list it.
-	Release      string       `json:"release,omitempty"`
-	EOLFrom      *time.Time   `json:"eolFrom,omitempty"`
-	Latest       string       `json:"latest,omitempty"`
-	EndOfSupport bool         `json:"endOfSupport"`
-	Uses         []ProductUse `json:"uses"`
-	CVEs         []ProductCVE `json:"cves"`
+	Release      string     `json:"release,omitempty"`
+	EOLFrom      *time.Time `json:"eolFrom,omitempty"`
+	Latest       string     `json:"latest,omitempty"`
+	EndOfSupport bool       `json:"endOfSupport"`
+	// Upgrade is where to go when this support is over, or ends soon.
+	Upgrade *store.Upgrade `json:"upgrade,omitempty"`
+	eol     string
+	Uses    []ProductUse `json:"uses"`
+	CVEs    []ProductCVE `json:"cves"`
 }
 
 // InventoryProduct is a product in service: recognized in images, or
@@ -117,6 +120,14 @@ func (a *server) workInventory(ctx context.Context) ([]InventoryProduct, error) 
 		return nil, err
 	}
 	fs = a.decideFindings(fs)
+	list, err := a.store.Branches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	branches := map[string][]store.Branch{}
+	for _, b := range list {
+		branches[b.CPE] = append(branches[b.CPE], b)
+	}
 
 	type key struct{ product, version string }
 	type use struct {
@@ -152,12 +163,14 @@ func (a *server) workInventory(ctx context.Context) ([]InventoryProduct, error) 
 			versions[k] = v
 		}
 		if t.Release != nil {
-			v.Release, v.EOLFrom = *t.Release, t.EOLFrom
+			v.Release, v.EOLFrom, v.eol = *t.Release, t.EOLFrom, *t.EOLProduct
 		}
 		if t.Latest != nil {
 			v.Latest = *t.Latest
 		}
 		v.EndOfSupport = v.EndOfSupport || t.EndOfSupport
+		// Past its support, it has a level even with no CVE, as its component.
+		v.Level = worse(v.Level, a.rules.Component(contextOf(t.Exposure, t.Reached, t.Critical, t.EndOfSupport)).Level.String())
 		comp := t.Component
 		v.Uses = append(v.Uses, ProductUse{ID: t.ComponentID, Name: comp, Kind: t.Kind, Location: t.Location, Source: t.Source, Exposure: t.Exposure, Verified: t.Verified})
 		versionOf[use{t.ComponentID, t.Product}] = t.Version
@@ -206,6 +219,7 @@ func (a *server) workInventory(ctx context.Context) ([]InventoryProduct, error) 
 				}
 			}
 			v.Fix = fixOf(fixed)
+			v.Upgrade = upgradeOf(v, v.eol, branches[id], a.rules.SupportWarning.Duration, time.Now())
 			sort.Slice(v.CVEs, func(i, j int) bool {
 				a, _ := levelIndex(v.CVEs[i].Level)
 				b, _ := levelIndex(v.CVEs[j].Level)
@@ -250,7 +264,7 @@ func (a *server) productFixes(ctx context.Context) (map[int64][]store.ProductFix
 		for _, v := range p.Versions {
 			for _, u := range v.Uses {
 				out[u.ID] = append(out[u.ID], store.ProductFix{Name: p.Name, Product: p.Product, Version: v.Version, Fix: v.Fix, CVEs: len(v.CVEs), Unfixed: v.Unfixed,
-					EndOfSupport: v.EndOfSupport, EOLFrom: v.EOLFrom, Latest: v.Latest})
+					EndOfSupport: v.EndOfSupport, EOLFrom: v.EOLFrom, Latest: v.Latest, Upgrade: v.Upgrade})
 			}
 		}
 	}

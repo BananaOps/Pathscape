@@ -286,6 +286,9 @@ func short(c store.Component) component {
 		if f.EndOfSupport {
 			p += ", past its end of support"
 		}
+		if u := f.Upgrade; u != nil {
+			p += ", move to supported branch " + u.Release + " (" + u.Version + ")"
+		}
 		out.Products = append(out.Products, p)
 	}
 	return out
@@ -460,7 +463,7 @@ var tools = map[string]tool{
 		},
 	},
 	"products": {
-		description: "Products in service (recognized in images or declared), by version: components that run it, open CVEs, the version that fixes them, and end of support from endoflife.date.",
+		description: "Products in service (recognized in images or declared), by version: components that run it, open CVEs, the version that fixes them, end of support from endoflife.date, and the supported branch to move to.",
 		schema: object(map[string]any{
 			"query":           str("Part of the product name"),
 			"vulnerable_only": map[string]any{"type": "boolean", "description": "Only versions with open CVEs or past their end of support"},
@@ -480,6 +483,7 @@ var tools = map[string]tool{
 					Fixable, Unfixed                     int
 					EOLFrom                              *time.Time
 					EndOfSupport                         bool
+					Upgrade                              *store.Upgrade
 					Uses                                 []struct {
 						ID           int64
 						Name, Source string
@@ -504,8 +508,10 @@ var tools = map[string]tool{
 				EndOfSupport bool       `json:"endOfSupport,omitempty"`
 				SupportEnds  *time.Time `json:"supportEnds,omitempty"`
 				Latest       string     `json:"latestInCycle,omitempty"`
-				Components   []string   `json:"components"`
-				WorstCVEs    []string   `json:"worstCves,omitempty"`
+				// The supported branch to move to, when this one is over or soon.
+				MoveTo     *store.Upgrade `json:"moveTo,omitempty"`
+				Components []string       `json:"components"`
+				WorstCVEs  []string       `json:"worstCves,omitempty"`
 			}
 			type product struct {
 				Name     string    `json:"name"`
@@ -523,7 +529,7 @@ var tools = map[string]tool{
 					if p.VulnerableOnly && len(v.CVEs) == 0 && !v.EndOfSupport {
 						continue
 					}
-					vv := version{Version: v.Version, Level: v.Level, OpenCVEs: len(v.CVEs), Fix: v.Fix, Unfixed: v.Unfixed, EndOfSupport: v.EndOfSupport, SupportEnds: v.EOLFrom, Latest: v.Latest}
+					vv := version{Version: v.Version, Level: v.Level, OpenCVEs: len(v.CVEs), Fix: v.Fix, Unfixed: v.Unfixed, EndOfSupport: v.EndOfSupport, SupportEnds: v.EOLFrom, Latest: v.Latest, MoveTo: v.Upgrade}
 					for _, u := range v.Uses[:min(20, len(v.Uses))] {
 						vv.Components = append(vv.Components, fmt.Sprintf("%s (id %d, %s)", u.Name, u.ID, u.Source))
 					}

@@ -104,6 +104,7 @@ export interface Rules {
   reachedThroughLinks: 'exposed' | 'internal';
   confirmLinks: string;
   acceptMax: string;
+  supportWarning: string;
 }
 
 export interface Source {
@@ -205,10 +206,12 @@ export interface CpeName { part: 'a' | 'o' | 'h'; vendor: string; product: strin
 
 export interface ProductEvent { at: string; subject: string; name: string; action: 'created' | 'updated' | 'confirmed' | 'deleted'; data: { before?: Partial<ProductInput>; after?: Partial<ProductInput> } }
 
-export interface ProductFix { name: string; product: string; version: string; fix: string; cves: number; unfixed: number; endOfSupport: boolean; eolFrom?: string; latest?: string }
+export interface ProductFix { name: string; product: string; version: string; fix: string; cves: number; unfixed: number; endOfSupport: boolean; eolFrom?: string; latest?: string; upgrade?: Upgrade }
+// The supported branch to move to, when the one in service is over or soon.
+export interface Upgrade { release: string; version: string; until?: string }
 export interface ProductUse { id: number; name: string; kind: string; location: string; source: string; exposure: Exposure; verified: boolean }
 export interface ProductCVE { id: string; title: string; severity: Severity; score: number | null; fixed: string; kev: boolean; epss: number | null; level: Level; components: number }
-export interface ProductVersion { version: string; fix: string; fixable: number; unfixed: number; level: Level; release?: string; eolFrom?: string; latest?: string; endOfSupport: boolean; uses: ProductUse[]; cves: ProductCVE[] }
+export interface ProductVersion { version: string; fix: string; fixable: number; unfixed: number; level: Level; release?: string; eolFrom?: string; latest?: string; upgrade?: Upgrade; endOfSupport: boolean; uses: ProductUse[]; cves: ProductCVE[] }
 export interface InventoryProduct { product: string; name: string; declared: boolean; recognized: boolean; level: Level; components: number; cves: number; versions: ProductVersion[] }
 
 export type LinkKind = 'http' | 'data' | 'queue' | 'admin' | 'other';

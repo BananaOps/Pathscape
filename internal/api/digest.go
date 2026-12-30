@@ -56,8 +56,8 @@ func (a *server) digest(ctx context.Context, publicURL string) (digest.Summary, 
 		it := digest.Item{ID: c.ID, Name: c.Name, Source: c.Source, Location: c.Location, Level: c.Level, KEV: c.KEV,
 			CVEs: c.Critical + c.High + c.Medium + c.Low + c.Unknown, Deadline: c.Deadline, Fixes: []string{}}
 		for _, f := range c.ProductFixes {
-			if f.Fix != "" {
-				it.Fixes = append(it.Fixes, f.Name+" "+f.Version+" → "+f.Fix)
+			if to := f.Advice(); to != "" {
+				it.Fixes = append(it.Fixes, f.Name+" "+f.Version+" → "+to)
 			}
 		}
 		out.Top = append(out.Top, it)

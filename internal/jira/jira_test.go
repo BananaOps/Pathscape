@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bananaops/patchscape/internal/store"
 )
@@ -72,6 +73,19 @@ func TestDraft(t *testing.T) {
 	if d.Title != "Passer lib|a à 2 sur 50 composants" || strings.Contains(d.Description, "[~admin]") || strings.Contains(d.Description, " {color") ||
 		!strings.Contains(d.Description, "et 10 de plus") || strings.Count(d.Description, "CVE-0000-0001 (") != maxRows || !strings.Contains(d.Description, "/#/cve/CVE-0000-0001") {
 		t.Fatalf("%s\n%s", d.Title, d.Description)
+	}
+	// Past its support: the title names the branch to go to, the table the facts.
+	until := time.Date(2030, 5, 1, 0, 0, 0, 0, time.UTC)
+	old := store.Finding{ComponentID: 1, Component: "db", Package: "widget", Installed: "1.0", Fixed: "1.2", Vulnerability: "CVE-0000-0001", Upgrade: &store.Upgrade{Release: "3", Version: "3.4", Until: &until}}
+	other := old
+	other.Fixed, other.Vulnerability = "", "CVE-0000-0002"
+	d = j.Draft([]store.Finding{old, other}, "", "")
+	if d.Title != "Passer widget à 3.4 sur db" || !strings.Contains(d.Description, "widget 1.0 → 3.4 (supportée jusqu’au 01/05/2030)") || !strings.Contains(d.Description, "|1.2|") {
+		t.Fatalf("%s\n%s", d.Title, d.Description)
+	}
+	other.Upgrade, other.Package = nil, "openssl"
+	if d = j.Draft([]store.Finding{old, other}, "", ""); d.Title != "Passer 2 correctifs sur db" {
+		t.Fatal(d.Title)
 	}
 	if got := []rune(Title(strings.Repeat("é ", 300))); len(got) != maxTitle {
 		t.Fatal(len(got))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Hourglass, Layers, Pencil, Plus, Search, Trash2, X, CircleAlert, Loader } from 'lucide-react';
+import { ArrowUpCircle, BadgeCheck, Box, ChevronDown, ClipboardList, Globe, History, Hourglass, Layers, Pencil, Plus, Search, ShieldCheck, Trash2, TriangleAlert, X, CircleAlert, CircleHelp, Loader } from 'lucide-react';
 import { api, last, products, type Component, type InventoryProduct, type ProductVersion, type CpeName, type Me, type Product, type ProductEvent, type ProductInput, type Rules } from './api';
 import { LV, LEVEL, SEVI, SEVN, Err, Tabs, tabPanel, levelOf, Pill, Tile, Logo, Expo, Eol, Bars, Kev, ago, date, pl, pct } from './ui';
 import { lookOf } from './logos';
@@ -16,20 +16,52 @@ export function ProductsView({ me, comps, rules, open, reload, goCve }: { me: Me
   const [tab, setTab] = useState<'run' | 'decl'>('run');
   return <section className="page full">
     <Tabs id="prod" label="Produits" className="ptabs" cur={tab} set={setTab} items={[['run', 'En service', Layers], ['decl', 'Déclarations', ClipboardList]]} />
-    <div {...tabPanel('prod', tab)}>{tab === 'run' ? <Inventory open={open} goCve={goCve} /> : <Declarations me={me} comps={comps} rules={rules} open={open} reload={reload} />}</div>
+    <div {...tabPanel('prod', tab)}>{tab === 'run' ? <Inventory soon={hours(rules?.supportWarning)} open={open} goCve={goCve} /> : <Declarations me={me} comps={comps} rules={rules} open={open} reload={reload} />}</div>
   </section>;
+}
+
+// Where a version stands with its support, the most pressing first. Unknown
+// comes before supported: it is never taken for it.
+const SUP = [
+  { name: 'Support terminé', i: TriangleAlert, cls: 'over' },
+  { name: 'Se termine bientôt', i: Hourglass, cls: 'soon' },
+  { name: 'Support inconnu', i: CircleHelp, cls: 'unk' },
+  { name: 'Supporté', i: ShieldCheck, cls: 'fine' },
+];
+const daysTo = (iso: string) => Math.ceil((new Date(iso).getTime() - Date.now()) / 864e5);
+const supOf = (v: ProductVersion, soon: number) => (v.endOfSupport ? 0 : !v.release ? 2 : v.eolFrom && daysTo(v.eolFrom) * 24 <= soon ? 1 : 3);
+const endOf = (v: ProductVersion) => (v.eolFrom ? new Date(v.eolFrom).getTime() : v.endOfSupport ? 0 : Infinity);
+// The version of a product to look at first: the state, then the date.
+const oldest = (p: InventoryProduct, soon: number) => [...p.versions].sort((a, b) => supOf(a, soon) - supOf(b, soon) || (endOf(a) === endOf(b) ? 0 : endOf(a) - endOf(b)))[0];
+
+// The end of support of a product, read without opening it.
+function End({ p, soon }: { p: InventoryProduct; soon: number }) {
+  const v = oldest(p, soon);
+  if (!v) return <span className="ips" />;
+  const k = supOf(v, soon), S = SUP[k], I = S.i, n = v.eolFrom ? daysTo(v.eolFrom) : 0;
+  const which = p.versions.length > 1 ? `version ${v.version}` : v.release ? `branche ${v.release}` : '';
+  const [main, sub] = k === 0 ? ['Support terminé', v.eolFrom ? `depuis le ${date(v.eolFrom)}` : '']
+    : k === 1 ? [n > 60 ? `Fin dans ${Math.round(n / 30)} mois` : `Fin dans ${pl(n, 'jour', 'jours')}`, `le ${date(v.eolFrom!)}`]
+    : k === 2 ? ['Support inconnu', 'pas sur endoflife.date']
+    : v.eolFrom ? ['Supporté', `jusqu’au ${date(v.eolFrom)}`] : ['Supporté', 'sans date de fin'];
+  return <span className={'ips ' + S.cls}><I size={17} aria-hidden="true" /><span><b>{main}</b><small>{[sub, which].filter(Boolean).join(' · ')}</small></span></span>;
 }
 
 // The products in service: recognized in images or declared, by version,
 // with their CVEs, the components that run them and the version that fixes.
-function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: string) => void }) {
+function Inventory({ soon, open, goCve }: { soon: number; open: (id: number) => void; goCve: (id: string) => void }) {
   const [inv, setInv] = useState(() => last<InventoryProduct[]>('inventory'));
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
+  const [sup, setSup] = useState(-1), [sort, setSort] = useState<'risk' | 'end'>('risk');
   const [openP, setOpenP] = useState<string | null>(null);
   useEffect(() => { api.inventory().then(setInv, (e: Error) => setErr(e.message)); }, []);
   const s = q.trim().toLowerCase();
-  const list = (inv ?? []).filter((p) => !s || `${p.name} ${p.product} ${p.versions.map((v) => v.version).join(' ')}`.toLowerCase().includes(s));
+  const found = (inv ?? []).filter((p) => !s || `${p.name} ${p.product} ${p.versions.map((v) => v.version).join(' ')}`.toLowerCase().includes(s));
+  // A product counts once, by its version in the worst state.
+  const state = new Map(found.map((p) => { const v = oldest(p, soon); return [p.product, { k: v ? supOf(v, soon) : 2, end: v ? endOf(v) : Infinity }] as const; }));
+  const list = found.filter((p) => sup < 0 || state.get(p.product)!.k === sup);
+  if (sort === 'end') list.sort((a, b) => { const x = state.get(a.product)!, y = state.get(b.product)!; const r = (k: number) => (k === 2 ? 4 : k); return r(x.k) - r(y.k) || (x.end === y.end ? 0 : x.end - y.end); });
   return <>
     <div className="ph">
       <p className="muted">Les produits qui tournent chez vous : reconnus dans les images des clusters, ou déclarés. Pour chaque version : les composants qui la font tourner, ses CVE, et la version qui les corrige.</p>
@@ -37,19 +69,25 @@ function Inventory({ open, goCve }: { open: (id: number) => void; goCve: (id: st
     </div>
     {err && <Err>{err}</Err>}
     {!inv && !err && <p className="muted">Chargement…</p>}
+    {inv && inv.length > 0 && <div className="filters sups">
+      {SUP.map((S, k) => { const n = found.filter((p) => state.get(p.product)!.k === k).length, I = S.i; return (n > 0 || sup === k) && <button key={k} aria-pressed={sup === k} onClick={() => setSup(sup === k ? -1 : k)}><span className={S.cls}><I size={15} aria-hidden="true" /></span>{S.name}<strong>{n}</strong></button>; })}
+      <label><select aria-label="Trier les produits" value={sort} onChange={(e) => setSort(e.target.value as 'risk' | 'end')}><option value="risk">Trier par risque</option><option value="end">Trier par fin de support</option></select></label>
+    </div>}
     {inv && !list.length && <div className="card none"><p>{inv.length ? 'Aucun produit ne correspond.' : 'Aucun produit reconnu ni déclaré pour l’instant.'}</p></div>}
     <div className="inv">{list.map((p) => {
       const k = LEVEL[p.level] ?? 4, look = lookOf({ name: p.name, kind: p.recognized ? 'Deployment' : 'Product', versions: [p.product], products: [p.name] }), on = openP === p.product;
+      const old = oldest(p, soon), move = old?.upgrade ? old : undefined;
       const worst = p.versions.find((v) => v.cves.length) ?? p.versions[0];
       return <div key={p.product} className={'card ip' + (on ? ' on' : '')}>
         <h2 className="ipt"><button className="iph" aria-expanded={on} onClick={() => setOpenP(on ? null : p.product)}>
           <span className="tile" style={{ width: 42, height: 42, background: LV[k].c, color: LV[k].t }}><Logo i={look.icon} size={22} /></span>
           <span className="ipn"><strong>{p.name}</strong><small>{p.product.split(':').slice(1).join(':')}{p.recognized ? ' · reconnu dans les images' : ''}{p.declared ? ' · déclaré' : ''}</small></span>
           <span className="ipv">{p.versions.slice(0, 4).map((v) => <code key={v.version} className={v.cves.length || v.endOfSupport ? 'bad' : ''} title={v.endOfSupport ? 'Plus de support éditeur' : undefined}>{v.version}{v.endOfSupport && <Hourglass size={12} aria-label="plus de support éditeur" />}</code>)}{p.versions.length > 4 && <small>+{p.versions.length - 4}</small>}</span>
+          <End p={p} soon={soon} />
           <span className="ipc"><b>{p.components}</b><small>{p.components > 1 ? 'composants' : 'composant'}</small></span>
           <span className="ipc"><b>{p.cves}</b><small>CVE</small></span>
-          <span>{p.cves ? <Pill k={k} /> : <span className="tag ok"><BadgeCheck size={14} aria-hidden="true" />À jour</span>}</span>
-          <span className="ipf">{worst && worst.fix ? <><ArrowUpCircle size={16} aria-hidden="true" />{worst.version} → <b>{worst.fix}</b></> : worst && worst.unfixed ? <span className="muted">sans correctif</span> : null}</span>
+          <span>{k < 4 ? <Pill k={k} /> : <span className="tag ok"><BadgeCheck size={14} aria-hidden="true" />Aucune CVE</span>}</span>
+          <span className="ipf">{move ? <><ArrowUpCircle size={16} aria-hidden="true" /><span>{move.version} → <b>{move.upgrade!.version}</b><small>supportée</small></span></> : worst && worst.fix ? <><ArrowUpCircle size={16} aria-hidden="true" />{worst.version} → <b>{worst.fix}</b></> : worst && worst.unfixed ? <span className="muted">sans correctif</span> : null}</span>
           <ChevronDown size={18} aria-hidden="true" className="chev" />
         </button></h2>
         {on && <div className="ipd">{p.versions.map((v) => <Version key={v.version} v={v} open={open} goCve={goCve} />)}</div>}
@@ -64,7 +102,8 @@ function Version({ v, open, goCve }: { v: ProductVersion; open: (id: number) => 
   return <div className="pv">
     <h3><code>{v.version}</code><span className="muted">{pl(v.uses.length, 'composant', 'composants')} · {pl(v.cves.length, 'CVE', 'CVE')}</span></h3>
     <Support v={v} />
-    {v.fix ? <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" /><span>Passer à <b>{v.fix}</b> ferme {pl(v.fixable, 'CVE', 'CVE')}{v.unfixed ? `, ${pl(v.unfixed, 'reste', 'restent')} sans correctif` : ''}.</span></p>
+    {v.upgrade ? <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" /><span>Passer à <b>{v.upgrade.version}</b> : première branche supportée assez longtemps{v.upgrade.until ? `, jusqu’au ${date(v.upgrade.until)}` : ', sans date de fin annoncée'}{v.fixable ? `. Elle ferme aussi ${pl(v.fixable, 'CVE', 'CVE')}` : ''}{v.unfixed ? `, ${pl(v.unfixed, 'reste', 'restent')} sans correctif` : ''}.{v.fix && v.release && v.fix.startsWith(v.release + '.') ? ` En attendant, ${v.fix} ferme déjà les CVE corrigées.` : ''}</span></p>
+      : v.fix ? <p className="nt"><ArrowUpCircle size={16} aria-hidden="true" /><span>Passer à <b>{v.fix}</b> ferme {pl(v.fixable, 'CVE', 'CVE')}{v.unfixed ? `, ${pl(v.unfixed, 'reste', 'restent')} sans correctif` : ''}.</span></p>
       : v.cves.length ? <p className="nt warn">Aucune version corrective connue pour ces CVE.</p> : <p className="nt ok">Aucune CVE connue pour cette version.</p>}
     <div className="uses">{v.uses.map((u) => <button key={u.id + u.source} onClick={() => open(u.id)} title={`${u.source} · ${u.location}`}><Box size={14} aria-hidden="true" />{u.name}<small>{u.location}{u.location ? ' · ' : ''}{u.source}</small>{u.exposure === 'exposed' && <Globe size={13} aria-label="exposé à Internet" />}</button>)}</div>
     {v.cves.length > 0 && <div className="tb cves" role="table" aria-label={`CVE de la version ${v.version}`}>

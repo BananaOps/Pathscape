@@ -104,7 +104,7 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
   const n = total(c), limit = due(c.deadline);
   // Declared products and nodes hold no image to rebuild.
   const image = c.kind !== 'Product' && c.kind !== 'Node';
-  const products = (c.productFixes ?? []).filter((p) => p.endOfSupport || p.fix), oldProduct = products.some((p) => p.endOfSupport);
+  const products = (c.productFixes ?? []).filter((p) => p.endOfSupport || p.fix || p.upgrade), oldProduct = products.some((p) => p.endOfSupport);
   // The product itself has its own line, with the version that closes all.
   const alone = (f: Fix) => !f.findings.some((x) => products.some((p) => p.product === x.product && p.fix));
   const packages = ready.filter(alone), planned = later.filter(alone);
@@ -129,9 +129,11 @@ export function Panel({ c, close, goCve, links = [], names = new Map(), open, ca
           {packages.length > 0 && <li><button onClick={toFixes}><Flame size={18} aria-hidden="true" /><span><b>Passer {pl(packages.length, 'correctif prioritaire', 'correctifs prioritaires')}</b><small>{some(uniq(packages.map((f) => f.pkgs[0])))}</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>}
           {stuck.length > 0 && <li><button onClick={toFixes}><CircleSlash size={18} aria-hidden="true" /><span><b>Protéger autrement {stuck.length > 1 ? `${stuck.length} paquets` : stuck[0].pkgs[0]}</b><small>Faille prioritaire, mais aucun correctif n’existe encore : couper l’accès, ou accepter le risque.</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>}
           {products.map((p) => { const q = pressing(p.product); return <li key={p.product + p.version}><div>{p.endOfSupport ? <Hourglass size={18} aria-hidden="true" /> : <ArrowUpCircle size={18} aria-hidden="true" />}<span>
-            <b>{p.endOfSupport ? `Changer de version de ${p.name}` : `Passer ${p.name} de ${p.version} à ${p.fix}`}</b>
+            <b>{p.upgrade ? `Passer ${p.name} de ${p.version} à ${p.upgrade.version}` : p.endOfSupport ? `Changer de version de ${p.name}` : `Passer ${p.name} de ${p.version} à ${p.fix}`}</b>
             {p.endOfSupport && <small>L’éditeur ne corrige plus la version {p.version}{p.eolFrom ? ` depuis le ${date(p.eolFrom)}` : ''}.</small>}
-            {p.fix && <small>{p.endOfSupport ? `La ${p.fix} ferme déjà` : 'Ferme'} {pl(p.cves - p.unfixed, 'faille', 'failles')}{q ? `, dont ${pl(q, 'prioritaire', 'prioritaires')}` : ''}{p.unfixed ? ` ; ${p.unfixed} sans correctif` : ''}.</small>}</span></div></li>; })}
+            {!p.endOfSupport && p.upgrade && p.eolFrom && <small>Le support de la version {p.version} se termine le {date(p.eolFrom)}.</small>}
+            {p.upgrade && <small>Branche {p.upgrade.release} supportée{p.upgrade.until ? ` jusqu’au ${date(p.upgrade.until)}` : ', sans date de fin annoncée'}.</small>}
+            {p.fix && <small>{p.endOfSupport || p.upgrade ? `La ${p.fix} ferme déjà` : 'Ferme'} {pl(p.cves - p.unfixed, 'faille', 'failles')}{q ? `, dont ${pl(q, 'prioritaire', 'prioritaires')}` : ''}{p.unfixed ? ` ; ${p.unfixed} sans correctif` : ''}.</small>}</span></div></li>; })}
           {c.endOfSupport && !oldProduct && <li><div><Hourglass size={18} aria-hidden="true" /><span><b>{image ? 'Passer à une image plus récente' : 'Mettre à niveau vers une version supportée'}</b><small>{image ? 'Le système contenu dans l’image' : 'La version en service'} n’est plus maintenu{image ? '' : 'e'} par son éditeur : plus aucun correctif ne sortira.</small></span></div></li>}
           {!first.length && planned.length > 0 && <li><button onClick={toFixes}><Wrench size={18} aria-hidden="true" /><span><b>Passer {pl(planned.length, 'correctif', 'correctifs')} au prochain cycle</b><small>{some(uniq(planned.map((f) => f.pkgs[0])))}</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>}
           {!c.verified && <li><div><CircleHelp size={18} aria-hidden="true" /><span><b>Faire scanner la version en service</b><small>Sans scan, l’absence de faille ne veut rien dire.</small></span></div></li>}

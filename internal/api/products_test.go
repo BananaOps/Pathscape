@@ -262,6 +262,19 @@ func TestRecognizedProducts(t *testing.T) {
 	if !v10.EndOfSupport || v10.Release != "1.0" {
 		t.Errorf("1.0 past its support: %+v", v10)
 	}
+	if v10.Upgrade != nil {
+		t.Errorf("2.1.4 does not close what 2.2 fixes: %+v", v10.Upgrade)
+	}
+	if _, err := e.db.Exec(context.Background(), `UPDATE eol_releases SET latest = '2.2.1' WHERE release = '2.1'`); err != nil {
+		t.Fatal(err)
+	}
+	e.get("/api/v1/inventory", "reader", &inv)
+	if u := inv[0].Versions[1].Upgrade; u == nil || u.Version != "2.2.1" || u.Until == nil || inv[0].Versions[0].Upgrade != nil {
+		t.Errorf("1.0 moves to the supported branch, 2.1.0 stays: %+v", u)
+	}
+	if v10.Level == "none" || inv[0].Level == "none" || v21.Level != "none" && len(v21.CVEs) == 0 {
+		t.Errorf("only the end of support gives a level with no CVE: %s, %s, %s", v10.Level, inv[0].Level, v21.Level)
+	}
 	e.get("/api/v1/components", "reader", &comps)
 	for _, c := range comps {
 		if c.Name == "custom" && (!c.EndOfSupport || !slices.Contains(c.Reasons, "end_of_support") || len(c.ProductFixes) != 1 || !c.ProductFixes[0].EndOfSupport) {

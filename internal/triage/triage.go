@@ -78,6 +78,9 @@ type Rules struct {
 	// FirstInventory is how long after the first report of a source its
 	// flaws still count as its first inventory, not as recent ones.
 	FirstInventory duration `json:"firstInventory"`
+	// SupportWarning is how long before the end of its support a version is
+	// shown as ending soon. It changes no level. Zero: never.
+	SupportWarning duration `json:"supportWarning"`
 }
 
 // DeclarationMaxAge returns ConfirmDeclarations.
