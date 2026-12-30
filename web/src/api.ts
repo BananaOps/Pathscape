@@ -273,6 +273,17 @@ const recentPath = (q: RecentQuery) => `recent?days=${q.days}${q.level ? '&level
 // What the view of recent risks opens with, and the summary counts.
 export const LATELY: RecentQuery = { days: 7, level: 'high', open: true, first: false };
 
+// The CVEs open at the end of each period; the last one is now.
+export type Step = 'day' | 'week' | 'month';
+export interface HistoryPoint { from: string; to: string; levels: Record<Exclude<Level, 'none'>, number>; total: number; opened: number; closed: number; joined: string[] }
+async function history(step: Step, source: string, location: string): Promise<HistoryPoint[]> {
+  const p = new URLSearchParams({ step });
+  if (source) p.set('source', source);
+  if (location) p.set('location', location);
+  const list = get<HistoryPoint[]>('history?' + p);
+  return step === 'day' && !source && !location ? keep('history', list) : list;
+}
+
 export const api = {
   check: (t: string) => get<Me>('me', t),
   me: () => get<Me>('me'),
@@ -283,6 +294,7 @@ export const api = {
   // The first page of the CVEs, and the exploited ones of the summary.
   opening: (key: 'cves' | 'kev', query: VulnQuery) => keep(key, vulnerabilities(query)),
   affected: (id: string) => get<Finding[]>(`vulnerabilities/${encodeURIComponent(id)}/findings`),
+  history,
   sources: () => get<Source[]>('sources'),
   feeds: () => get<Feed[]>('feeds'),
   rules: () => get<Rules>('triage'),

@@ -90,6 +90,7 @@ func New(s *store.Store, log *slog.Logger, au *auth.Auth, rules triage.Rules, pr
 	a.contextRoutes(mux)
 	a.ticketRoutes(mux)
 	a.decisionRoutes(mux)
+	a.historyRoutes(mux)
 	a.digestRoutes(mux, au.PublicURL())
 	a.mcpRoutes(mux, mux)
 	// Browsers send the session cookie with every request: refuse changes

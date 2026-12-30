@@ -15,7 +15,8 @@ import (
 )
 
 // A new table must be either watched, or listed here as one no kept list
-// reads.
+// reads. The history reads finding_events, which are only written along with
+// findings, in the same transaction.
 func TestChangesAreNoted(t *testing.T) {
 	e := setup(t)
 	apart := []string{"changes", "context_events", "digests", "feeds", "finding_events", "link_events", "nvd_cves", "nvd_products",

@@ -185,7 +185,7 @@ function App() {
       <main key={view} tabIndex={-1}>
         {!comps && !err && <p className="muted pad">Chargement…</p>}
         {comps && view === 'map' && <MapView list={list} all={base} sel={sel} open={open} close={shut} focus={route.cve} clearFocus={() => onMap(sel, '')} me={me || null} links={links} reloadLinks={loadLinks} maxAge={Number(/^(\d+)h/.exec(rules?.confirmLinks ?? '')?.[1] ?? 0)} />}
-        {comps && view === 'sum' && <Summary list={base} tickets={tickets} rev={rev} sources={sources} rules={rules} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} open={open} go={goCve} toList={(k) => { setLv(k); nav('list'); }} toNew={() => nav('new')} />}
+        {comps && view === 'sum' && <Summary list={base} source={src} place={place} tickets={tickets} rev={rev} sources={sources} rules={rules} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} open={open} go={goCve} toList={(k) => { setLv(k); nav('list'); }} toNew={() => nav('new')} />}
         {comps && view === 'new' && <RecentView rev={rev} goCve={goCve} />}
         {comps && view === 'list' && <List list={list} open={open} sel={sel} />}
         {comps && view === 'cve' && <CveView all={all} unknownExposed={rules?.unknownExposure !== 'internal'} rev={rev} tickets={tickets} canWrite={canWrite} canAccept={canAccept} reload={load} reloadTickets={loadTickets} pick={route.cve} setPick={(id) => nav('cve', id)} open={(id) => nav('list', id)} toMap={(id) => { setLv(-1); setPlace(''); setSrc(''); nav('map', id); }} />}

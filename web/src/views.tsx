@@ -7,6 +7,7 @@ import { LV, LEVEL, Err, useSettled, levelOf, total, Pill, Tile, Bars, Eol, Unve
 import { CveDetail } from './cve';
 import { AcceptanceList } from './decisions';
 import { TicketList } from './tickets';
+import { Trend } from './trend';
 
 const spring = { type: 'spring', stiffness: 220, damping: 28 } as const;
 
@@ -21,7 +22,7 @@ export function RulesNote({ rules, list }: { rules: Rules | null; list: Componen
   return <p className="nt"><Info size={16} aria-hidden="true" /><span>Tri par risque réel : exploitée (KEV), ou EPSS d’au moins {Math.round(rules.epssThreshold * 100)} %, sur un composant exposé ou critique. Exposition détectée : {pl(n('exposed'), 'composant exposé', 'composants exposés')}, {n('internal')} internes, {n('unknown')} inconnus, comptés comme {rules.unknownExposure === 'exposed' ? 'exposés' : 'internes'}.</span></p>;
 }
 
-export function Summary({ list, tickets, rev, sources, rules, canWrite, canAccept, reload, reloadTickets, open, go, toList, toNew }: { list: Component[]; tickets: Tickets; rev: number; sources: Source[]; rules: Rules | null; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; open: (id: number) => void; go: (v: string) => void; toList: (level: number) => void; toNew: () => void }) {
+export function Summary({ list, source, place, tickets, rev, sources, rules, canWrite, canAccept, reload, reloadTickets, open, go, toList, toNew }: { list: Component[]; source: string; place: string; tickets: Tickets; rev: number; sources: Source[]; rules: Rules | null; canWrite: boolean; canAccept: boolean; reload: () => void; reloadTickets: () => void; open: (id: number) => void; go: (v: string) => void; toList: (level: number) => void; toNew: () => void }) {
   const [kev, setKev] = useState(() => last<VulnPage>('kev')), [err, setErr] = useState('');
   const [fresh, setFresh] = useState<number | null>(() => last<RecentRisks>('recent')?.total ?? null), [risks, setRisks] = useState(() => last<Acceptance[]>('acceptances') ?? []);
   useEffect(() => {
@@ -48,6 +49,7 @@ export function Summary({ list, tickets, rev, sources, rules, canWrite, canAccep
   }, [list]);
   return <section className="page">
     <div className="kpis">{kpi.map(([t, v, I, s, k, to]) => <button className="card kpi" key={t} onClick={to}><span className="tile" style={{ width: 40, height: 40, background: LV[k].c, color: LV[k].t }}><I size={22} aria-hidden="true" /></span><p>{t}</p><strong>{v == null ? '–' : <NumberFlow value={v} />}</strong><small>{s}</small></button>)}</div>
+    <Trend source={source} place={place} rev={rev} />
     <RulesNote rules={rules} list={list} />
     <div className="cols">
       <div className="stack"><div className="card wide"><Title i={Flame} side={late > 0 ? <span className="due late side">{pl(late, 'composant en retard', 'composants en retard')}</span> : undefined}>À traiter en premier</Title>
