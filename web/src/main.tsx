@@ -159,13 +159,14 @@ function App() {
   const { view, sel } = route;
   const canWrite = me.roles.some((r) => ['ops', 'security', 'admin'].includes(r));
   const canAccept = me.roles.some((r) => ['security', 'admin'].includes(r));
+  // Seen from every view: what a source in trouble does not say is missing.
+  const ill = sources.filter((s) => s.status === 'failed' || s.status === 'partial').length;
   const badge: Partial<Record<View, number>> = { list: all.length, cve: cves ?? undefined };
 
   return <MotionConfig reducedMotion="user"><div className={'shell' + (slim ? ' slim' : '')}>
     <button className="skip" onClick={() => document.querySelector('main')?.focus()}>Aller au contenu</button>
     <aside className="nav"><div className="brand"><span><ShieldCheck size={22} aria-hidden="true" /></span><b>Patchscape</b></div>
-      <nav aria-label="Vues">{VIEWS.map(([id, n, I]) => <button key={id} title={n} aria-current={view === id ? 'page' : undefined} onClick={() => nav(id)}>{view === id && <motion.span layoutId="tab" className="tab" transition={spring} />}<I size={20} aria-hidden="true" /><b>{n}</b>{badge[id] !== undefined && <em><NumberFlow value={badge[id]!} /></em>}</button>)}</nav>
-      <div className="stt"><p>Sources</p>{sources.slice(0, 5).map((s) => <div key={s.name}><Plug size={16} aria-hidden="true" /><span>{s.name}<small>{s.status ?? 'aucun rapport'}</small></span></div>)}</div>
+      <nav aria-label="Vues">{VIEWS.map(([id, n, I]) => <button key={id} title={n} aria-current={view === id ? 'page' : undefined} onClick={() => nav(id)}>{view === id && <motion.span layoutId="tab" className="tab" transition={spring} />}<I size={20} aria-hidden="true" /><b>{n}</b>{badge[id] !== undefined && <em><NumberFlow value={badge[id]!} /></em>}{id === 'src' && ill > 0 && <em className="ill" title={pl(ill, 'source en échec ou partielle', 'sources en échec ou partielles')}>{ill}<span className="sr"> en échec ou partielles</span></em>}</button>)}</nav>
       <button className="col1 out" onClick={logout} title={`Se déconnecter (${me.email || me.name})`} aria-label={`Se déconnecter ${me.name}`}><LogOut size={19} aria-hidden="true" /><b>Se déconnecter<small className="who">{me.name}</small></b></button>
       <button className="col1 fold" onClick={() => setSlim(!slim)} aria-label={slim ? 'Déplier le menu' : 'Replier le menu'}><PanelLeft size={19} aria-hidden="true" /><b>Replier</b></button>
     </aside>
