@@ -1,0 +1,99 @@
+{{- $generated := include "patchscape.generated" . }}
+{{- if or .Values.postgresql.enabled (and .Values.server.enabled .Values.server.trialReadToken) }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $generated).data | default dict }}
+{{- $password := get $old "password" | default (randAlphaNum 32 | b64enc) }}
+{{- $token := get $old "read-token" | default (randAlphaNum 40 | b64enc) }}
+{{- $pg := printf "%s-postgresql" (include "patchscape.name" .) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $generated }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+  annotations:
+    # Kept when the release is removed: the volume needs this password.
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  password: {{ $password }}
+  database-url: {{ printf "postgres://patchscape:%s@%s:5432/patchscape?sslmode=disable" ($password | b64dec) $pg | b64enc }}
+  {{- if .Values.server.trialReadToken }}
+  read-token: {{ $token }}
+  {{- end }}
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+{{- $pg := printf "%s-postgresql" (include "patchscape.name" .) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $pg }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "patchscape.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+  ports: [{ name: postgres, port: 5432, targetPort: postgres }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $pg }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $pg }}
+  replicas: 1
+  selector:
+    matchLabels: {{- include "patchscape.labels" . | nindent 6 }}
+      app.kubernetes.io/component: postgresql
+  template:
+    metadata:
+      labels: {{- include "patchscape.labels" . | nindent 8 }}
+        app.kubernetes.io/component: postgresql
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresql.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          env:
+            - { name: POSTGRES_USER, value: patchscape }
+            - { name: POSTGRES_DB, value: patchscape }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "patchscape.generated" . }}, key: password } }
+          ports: [{ name: postgres, containerPort: 5432 }]
+          readinessProbe: { exec: { command: [pg_isready, -U, patchscape, -d, patchscape] }, periodSeconds: 5 }
+          livenessProbe: { exec: { command: [pg_isready, -U, patchscape, -d, patchscape] }, periodSeconds: 20 }
+          resources: {{- toYaml .Values.postgresql.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.postgresql.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: { requests: { storage: {{ .Values.postgresql.storage }} } }
+{{- end }}

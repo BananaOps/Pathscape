@@ -1,0 +1,69 @@
+# Build the image and deploy the chart with Skaffold.
+#
+#   skaffold dev                     local cluster (kind, minikube, k3d,
+#                                    Docker Desktop): built PostgreSQL, trial
+#                                    token, no image pushed, http://localhost:8080
+#   skaffold run -p cluster          a real cluster, with the values of
+#                                    deploy/values.cluster.yaml (not tracked)
+#   skaffold build -p release        push a multi-platform image to Docker Hub
+#
+# Skaffold deploys to the current kubectl context: check it first.
+apiVersion: skaffold/v4beta11
+kind: Config
+metadata:
+  name: patchscape
+build:
+  tagPolicy:
+    gitCommit:
+      variant: AbbrevCommitSha
+  artifacts:
+    - image: bananaops/pathscape
+      docker:
+        dockerfile: Dockerfile
+  local:
+    useBuildkit: true
+deploy:
+  helm:
+    releases:
+      - name: patchscape
+        chartPath: deploy/helm/patchscape
+        namespace: patchscape
+        createNamespace: true
+        setValueTemplates:
+          image.repository: "{{.IMAGE_REPO_bananaops_pathscape}}"
+          image.tag: "{{.IMAGE_TAG_bananaops_pathscape}}@{{.IMAGE_DIGEST_bananaops_pathscape}}"
+        setValues:
+          postgresql.enabled: true
+          server.trialReadToken: true
+          # The collector needs a source token, made once the server runs:
+          # see the README.
+          collector.enabled: false
+portForward:
+  - resourceType: service
+    resourceName: patchscape
+    namespace: patchscape
+    port: 80
+    localPort: 8080
+profiles:
+  - name: cluster
+    build:
+      local:
+        push: true
+        useBuildkit: true
+    patches:
+      - op: remove
+        path: /deploy/helm/releases/0/setValues
+      - op: add
+        path: /deploy/helm/releases/0/valuesFiles
+        value: [deploy/values.cluster.yaml]
+      - op: remove
+        path: /portForward
+  - name: release
+    build:
+      tagPolicy:
+        gitCommit:
+          variant: Tags
+      local:
+        push: true
+        useBuildkit: true
+      platforms: [linux/amd64, linux/arm64]

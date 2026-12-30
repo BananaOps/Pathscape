@@ -1,0 +1,6 @@
+/patchscape
+CLAUDE.local.md
+/.private/
+/.task/
+/.playwright-mcp/
+/deploy/values.cluster.yaml

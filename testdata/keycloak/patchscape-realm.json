@@ -1,0 +1,58 @@
+{
+  "realm": "patchscape",
+  "enabled": true,
+  "groups": [{ "name": "patchscape-security" }, { "name": "patchscape-readers" }],
+  "users": [
+    {
+      "username": "ada", "enabled": true, "email": "ada@example.org", "emailVerified": true, "firstName": "Ada", "lastName": "Example",
+      "credentials": [{ "type": "password", "value": "ada", "temporary": false }], "groups": ["/patchscape-security"]
+    },
+    {
+      "username": "bob", "enabled": true, "email": "bob@example.org", "emailVerified": true, "firstName": "Bob", "lastName": "Example",
+      "credentials": [{ "type": "password", "value": "bob", "temporary": false }], "groups": ["/patchscape-readers"]
+    },
+    {
+      "username": "eve", "enabled": true, "email": "eve@example.org", "emailVerified": true, "firstName": "Eve", "lastName": "Example",
+      "credentials": [{ "type": "password", "value": "eve", "temporary": false }]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "patchscape",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "local-sso-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://127.0.0.1:8080/auth/callback"],
+      "webOrigins": ["http://127.0.0.1:8080"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://127.0.0.1:8080/*" },
+      "protocolMappers": [
+        {
+          "name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
+          "config": { "full.path": "false", "claim.name": "groups", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true" }
+        },
+        {
+          "name": "audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "patchscape", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]
+    },
+    {
+      "clientId": "patchscape-mcp", "name": "MCP clients of Patchscape", "enabled": true, "publicClient": true,
+      "standardFlowEnabled": true, "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost/*", "http://127.0.0.1/*"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
+          "config": { "full.path": "false", "claim.name": "groups", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true" }
+        },
+        {
+          "name": "audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "patchscape", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]
+    }
+  ]
+}

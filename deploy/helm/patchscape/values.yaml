@@ -1,0 +1,143 @@
+image:
+  repository: docker.io/bananaops/pathscape
+  tag: ""  # appVersion by default
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Placement of every pod of the release.
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+server:
+  enabled: true
+  # Secret with the keys database-url, oidc-client-secret (single sign-on),
+  # nvd-api-key (optional, raises the NVD rate limit for declared products),
+  # digest-webhook and digest-smtp (optional, the weekly summary), jira-token
+  # (optional, tickets in Jira) and, for a
+  # trial only, read-token: a shared token that opens the read API.
+  # Optional with postgresql.enabled, which gives the database address.
+  existingSecret: ""
+  # For a trial without single sign-on: the chart makes a random read-token,
+  # shown by: kubectl get secret <release>-generated -o jsonpath='{.data.read-token}' | base64 -d
+  trialReadToken: false
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {}
+    # Secret holding the certificate of host. Empty: no TLS.
+    tlsSecret: ""
+  # Single sign-on with OpenID Connect: on when issuer is set.
+  oidc:
+    # Entra ID: https://login.microsoftonline.com/<tenant>/v2.0
+    # Keycloak: https://<host>/realms/<realm>
+    issuer: ""
+    clientId: ""
+    # Address of Patchscape in a browser. Register <publicUrl>/auth/callback
+    # as redirect address, and <publicUrl>/ as post-logout address.
+    publicUrl: ""
+    # Claim that holds groups or roles: "roles" for Entra ID application
+    # roles, "groups" for a Keycloak group mapper, "realm_access.roles".
+    rolesClaim: groups
+    # Groups or roles of the provider for each Patchscape role. A person with
+    # none of them is refused. Entra ID gives group object identifiers.
+    roles:
+      reader: []
+      ops: []
+      security: []
+      admin: []
+    # Audience of access tokens sent by scripts and MCP clients. Default: clientId.
+    audience: ""
+    # Scopes an MCP client asks the provider for, to call /mcp. Entra ID:
+    # [api://<application>/<scope>]. Keycloak: often none.
+    mcpScopes: []
+    sessionTtl: 12h
+  # Triage rules: thresholds and deadlines. Empty: the built-in defaults,
+  # shown by GET /api/v1/triage. Example:
+  #   epssThreshold: 0.1
+  #   unknownExposure: exposed   # or internal
+  #   deadlines: { urgent: 72h, high: 336h, planned: 720h }
+  #   reachedThroughLinks: exposed   # or internal: links drawn on the map change no level
+  #   confirmLinks: 4380h            # a drawn link not confirmed for 6 months is to be reviewed
+  #   acceptMax: 4380h               # a risk is accepted for 6 months at most
+  #   firstInventory: 24h            # what a new source brings that soon is not "recent"
+  triageRules: {}
+  # Products recognized in images, whose application CVEs come from NVD.
+  # Entries come before the built-in catalogue. Example:
+  #   - { name: Widget, images: [acme/widget], cpe: [acme:widget] }
+  # A pod may also name what its custom image runs, with the annotation
+  # patchscape.io/products: "vendor:product=version".
+  catalogue: []
+  # Public feeds (CISA KEV, EPSS) downloaded at start then every day, and
+  # the NVD API for declared products. The server needs to reach them, or
+  # mirrors. Off: no Internet access at all, and declared products stay
+  # unverified.
+  feeds:
+    enabled: true
+    kevUrl: ""
+    epssUrl: ""
+    eolUrl: ""
+  # Weekly summary, sent when the secret holds digest-webhook (a webhook that
+  # takes Slack messages) or digest-smtp (smtp://user:password@host:587) with
+  # recipients in "to".
+  digest:
+    schedule: "Mon 08:00"
+    timezone: UTC
+    from: ""
+    to: []
+  # Tickets in Jira, on when url is set. The secret then holds jira-token.
+  jira:
+    # Jira Cloud: https://<site>.atlassian.net with user and an API token, or
+    # https://api.atlassian.com/ex/jira/<cloud id> with a scoped token.
+    # Data Center: its address, no user, and a personal access token.
+    url: ""
+    # Address people open, when url is not that of the site.
+    site: ""
+    user: ""
+    # Key of the project tickets go to. Whoever reads it learns of open flaws.
+    project: ""
+    issueType: Task
+    labels: []
+    # Priority of each level: { urgent: Highest, high: High }. No entry: the
+    # default of the project.
+    priorities: {}
+    # Sent as is with each ticket, for the fields the project requires:
+    #   { parent: { key: OPS-1 }, customfield_10010: { value: Platform } }
+    fields: {}
+    language: en  # or fr
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 1Gi }
+
+# A PostgreSQL inside the release, for a trial or a small team: one pod,
+# one volume, no backup. In production, give an external database in
+# server.existingSecret (database-url) and leave this off.
+postgresql:
+  enabled: false
+  image: postgres:18
+  storage: 8Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# Reads this cluster. Install it in each cluster, with or without the server.
+collector:
+  enabled: true
+  schedule: "17 */6 * * *"
+  # Address of the server. Empty: the server of this release.
+  serverUrl: ""
+  # Secret with one key: token. Create the token with "patchscape source <name>".
+  existingSecret: ""
+  # Exposure is read from Services, Ingresses and Gateway routes: a published
+  # address is resolved and counts as exposed when it is public. Some
+  # controllers, such as Traefik, publish no address: say here what their
+  # classes are. A class not listed leaves its backends "unknown". Example:
+  #   ingressClasses: { public: exposed, private: internal }
+  ingressClasses: {}
+  # Exposure of NodePort Services: unknown (default), exposed or internal.
+  nodePorts: ""
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 1Gi }

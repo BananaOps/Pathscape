@@ -1,0 +1,215 @@
+{{- if .Values.server.enabled }}
+{{- $secret := .Values.server.existingSecret }}
+{{- if not (or $secret .Values.postgresql.enabled) }}
+{{- fail "server.existingSecret is required, unless postgresql.enabled" }}
+{{- end }}
+{{- if not (or $secret .Values.server.trialReadToken .Values.server.oidc.issuer) }}
+{{- fail "nobody could read: set server.oidc.issuer, server.trialReadToken, or read-token in server.existingSecret" }}
+{{- end }}
+{{- $generated := include "patchscape.generated" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "patchscape.name" . }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "patchscape.labels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels: {{- include "patchscape.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+    spec:
+      {{- include "patchscape.pod" . | nindent 6 }}
+      automountServiceAccountToken: false
+      containers:
+        - name: patchscape
+          {{- include "patchscape.container" . | nindent 10 }}
+          args: [serve]
+          env:
+            - name: PATCHSCAPE_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: {{ .Values.postgresql.enabled | ternary $generated $secret }}, key: database-url } }
+            {{- if .Values.server.trialReadToken }}
+            - name: PATCHSCAPE_READ_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ $generated }}, key: read-token } }
+            {{- else if $secret }}
+            - name: PATCHSCAPE_READ_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: read-token, optional: true } }
+            {{- end }}
+            {{- with .Values.server.oidc }}
+            {{- if .issuer }}
+            - name: PATCHSCAPE_OIDC_ISSUER
+              value: {{ .issuer | quote }}
+            - name: PATCHSCAPE_OIDC_CLIENT_ID
+              value: {{ required "server.oidc.clientId is required" .clientId | quote }}
+            - name: PATCHSCAPE_OIDC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ required "server.existingSecret is required for single sign-on" $secret }}, key: oidc-client-secret, optional: true } }
+            - name: PATCHSCAPE_PUBLIC_URL
+              value: {{ required "server.oidc.publicUrl is required" .publicUrl | quote }}
+            - name: PATCHSCAPE_OIDC_ROLES_CLAIM
+              value: {{ .rolesClaim | default "groups" | quote }}
+            - name: PATCHSCAPE_OIDC_ROLES
+              value: {{ include "patchscape.roles" .roles | quote }}
+            {{- with .audience }}
+            - name: PATCHSCAPE_OIDC_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .mcpScopes }}
+            - name: PATCHSCAPE_MCP_SCOPES
+              value: {{ join " " . | quote }}
+            {{- end }}
+            {{- with .sessionTtl }}
+            - name: PATCHSCAPE_SESSION_TTL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if $secret }}
+            - name: PATCHSCAPE_NVD_API_KEY
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: nvd-api-key, optional: true } }
+            - name: PATCHSCAPE_DIGEST_WEBHOOK
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: digest-webhook, optional: true } }
+            - name: PATCHSCAPE_DIGEST_SMTP
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: digest-smtp, optional: true } }
+            {{- end }}
+            {{- with .Values.server.jira }}
+            {{- if .url }}
+            - name: PATCHSCAPE_JIRA_URL
+              value: {{ .url | quote }}
+            - name: PATCHSCAPE_JIRA_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ required "server.existingSecret must hold jira-token to use server.jira" $.Values.server.existingSecret }}, key: jira-token } }
+            - name: PATCHSCAPE_JIRA_PROJECT
+              value: {{ required "server.jira.project is required" .project | quote }}
+            - name: PATCHSCAPE_JIRA_ISSUE_TYPE
+              value: {{ .issueType | default "Task" | quote }}
+            - name: PATCHSCAPE_JIRA_LANGUAGE
+              value: {{ .language | default "en" | quote }}
+            {{- with .site }}
+            - name: PATCHSCAPE_JIRA_SITE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .user }}
+            - name: PATCHSCAPE_JIRA_USER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .labels }}
+            - name: PATCHSCAPE_JIRA_LABELS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .priorities }}
+            - name: PATCHSCAPE_JIRA_PRIORITIES
+              value: "{{ range $level, $name := .priorities }}{{ $level }}={{ $name }},{{ end }}"
+            {{- end }}
+            {{- with .fields }}
+            - name: PATCHSCAPE_JIRA_FIELDS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.server.digest }}
+            - name: PATCHSCAPE_DIGEST_SCHEDULE
+              value: {{ .schedule | default "Mon 08:00" | quote }}
+            - name: PATCHSCAPE_DIGEST_TZ
+              value: {{ .timezone | default "UTC" | quote }}
+            {{- with .from }}
+            - name: PATCHSCAPE_DIGEST_FROM
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .to }}
+            - name: PATCHSCAPE_DIGEST_TO
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.server.feeds }}
+            {{- if not .enabled }}
+            - name: PATCHSCAPE_FEEDS
+              value: "off"
+            {{- end }}
+            {{- with .kevUrl }}
+            - name: PATCHSCAPE_KEV_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .epssUrl }}
+            - name: PATCHSCAPE_EPSS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .eolUrl }}
+            - name: PATCHSCAPE_EOL_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.server.triageRules }}
+            - name: PATCHSCAPE_TRIAGE_RULES
+              value: /etc/patchscape/triage.json
+            {{- end }}
+            {{- if .Values.server.catalogue }}
+            - name: PATCHSCAPE_CATALOGUE
+              value: /etc/patchscape/catalogue.json
+            {{- end }}
+          ports: [{ name: http, containerPort: 8080 }]
+          # The database may need a minute on a fresh install.
+          startupProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5, failureThreshold: 24 }
+          livenessProbe: { httpGet: { path: /healthz, port: http } }
+          readinessProbe: { httpGet: { path: /readyz, port: http } }
+          resources: {{- toYaml .Values.server.resources | nindent 12 }}
+          {{- if or .Values.server.triageRules .Values.server.catalogue }}
+          volumeMounts: [{ name: rules, mountPath: /etc/patchscape, readOnly: true }]
+      volumes:
+        - name: rules
+          configMap: { name: {{ include "patchscape.name" . }}-triage }
+          {{- end }}
+---
+{{- if or .Values.server.triageRules .Values.server.catalogue }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "patchscape.name" . }}-triage
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+data:
+  {{- with .Values.server.triageRules }}
+  triage.json: {{ toJson . | quote }}
+  {{- end }}
+  {{- with .Values.server.catalogue }}
+  catalogue.json: {{ dict "products" . | toJson | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "patchscape.name" . }}
+  labels: {{- include "patchscape.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "patchscape.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports: [{ name: http, port: 80, targetPort: http }]
+{{- with .Values.server.ingress }}
+{{- if .enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "patchscape.name" $ }}
+  labels: {{- include "patchscape.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tlsSecret }}
+  tls: [{ hosts: [{{ required "server.ingress.host is required" $.Values.server.ingress.host | quote }}], secretName: {{ . }} }]
+  {{- end }}
+  rules:
+    - host: {{ required "server.ingress.host is required" .host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "patchscape.name" $ }}, port: { name: http } } }
+{{- end }}
+{{- end }}
+{{- end }}

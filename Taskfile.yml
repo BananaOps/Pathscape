@@ -1,0 +1,254 @@
+# Local development with https://taskfile.dev. Run `task` to list the tasks.
+# Every value here is for a local trial only: the passwords and tokens are public.
+version: "3"
+
+vars:
+  DB_CONTAINER: patchscape-dev-db
+  DB_PORT: '{{.PATCHSCAPE_DEV_DB_PORT | default "5433"}}'
+  DB_ROOT: postgres://postgres:dev@localhost:{{.DB_PORT}}
+  DEV_DATABASE_URL: "{{.DB_ROOT}}/patchscape?sslmode=disable"
+  # The tests erase their database: it is never the development one.
+  TEST_DATABASE_URL: "{{.DB_ROOT}}/patchscape_test?sslmode=disable"
+  LISTEN: 127.0.0.1:8080
+  SERVER: http://{{.LISTEN}}
+  READ_TOKEN: local-read-token
+  DEMO_TOKEN: local-demo-token
+  SSO_CONTAINER: patchscape-dev-sso
+  SSO_PORT: '{{.PATCHSCAPE_DEV_SSO_PORT | default "8081"}}'
+  SSO_ISSUER: http://127.0.0.1:{{.SSO_PORT}}/realms/patchscape
+
+env:
+  PATCHSCAPE_DATABASE_URL: "{{.DEV_DATABASE_URL}}"
+  PATCHSCAPE_READ_TOKEN: "{{.READ_TOKEN}}"
+  PATCHSCAPE_LISTEN: "{{.LISTEN}}"
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Build the binary
+    cmds:
+      - go build -o patchscape ./cmd/patchscape
+    sources: ["**/*.go", "internal/store/migrations/*.sql", go.mod, go.sum]
+    generates: [patchscape]
+
+  fmt:
+    desc: Format the Go code
+    cmds:
+      - gofmt -w .
+
+  lint:
+    desc: Check formatting and run go vet
+    cmds:
+      - test -z "$(gofmt -l .)" || (gofmt -l . && echo "Run task fmt" && exit 1)
+      - go vet ./...
+
+  db:up:
+    desc: Start the local PostgreSQL, with the development and test databases
+    status:
+      - test "$(docker inspect -f '{{"{{"}}.State.Running{{"}}"}}' {{.DB_CONTAINER}} 2>/dev/null)" = true
+    cmds:
+      - docker start {{.DB_CONTAINER}} 2>/dev/null || docker run -d --name {{.DB_CONTAINER}} -p 127.0.0.1:{{.DB_PORT}}:5432 -e POSTGRES_PASSWORD=dev -v patchscape-dev-db:/var/lib/postgresql postgres:18
+      - until docker exec {{.DB_CONTAINER}} pg_isready -U postgres -q; do sleep 1; done
+      - for db in patchscape patchscape_test; do docker exec {{.DB_CONTAINER}} psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1 || docker exec {{.DB_CONTAINER}} createdb -U postgres $db; done
+
+  db:down:
+    desc: Stop the local PostgreSQL and keep its data
+    cmds:
+      - docker stop {{.DB_CONTAINER}}
+
+  db:reset:
+    desc: Delete the local PostgreSQL and all its data
+    prompt: This deletes every local Patchscape database. Continue?
+    cmds:
+      - docker rm -f {{.DB_CONTAINER}}
+      - docker volume rm patchscape-dev-db
+
+  db:psql:
+    desc: Open psql on the development database
+    deps: [db:up]
+    interactive: true
+    cmds:
+      - docker exec -it {{.DB_CONTAINER}} psql -U postgres patchscape
+
+  test:
+    desc: Run every test, database tests included, on the test database
+    deps: [db:up]
+    env:
+      PATCHSCAPE_TEST_DATABASE_URL: "{{.TEST_DATABASE_URL}}"
+    cmds:
+      - go test -race ./...
+
+  test:unit:
+    desc: Run the tests that need no database (proves little on its own)
+    cmds:
+      - go test -race ./...
+
+  vuln:
+    desc: Look for known vulnerabilities in the dependencies
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  helm:lint:
+    desc: Lint the Helm chart
+    cmds:
+      - helm lint deploy/helm/patchscape --set server.existingSecret=x --set collector.existingSecret=y
+
+  docker:build:
+    desc: Build the container image
+    cmds:
+      - docker build -t patchscape:dev .
+
+  ci:
+    desc: Run what the CI runs
+    cmds:
+      - task: web:build
+      - task: lint
+      - task: test
+      - task: vuln
+      - task: helm:lint
+      - task: docker:build
+
+  serve:
+    desc: Run the server and the interface on {{.SERVER}}, read token "{{.READ_TOKEN}}"
+    deps: [db:up, web:build]
+    cmds:
+      - go run ./cmd/patchscape serve
+
+  sso:up:
+    desc: "Start a local Keycloak on port {{.SSO_PORT}} with a sample realm: users ada (security), bob (reader), eve (no role), password = name"
+    status:
+      - docker inspect -f '{{"{{"}}.State.Running{{"}}"}}' {{.SSO_CONTAINER}} | grep -q true
+    cmds:
+      - docker rm -f {{.SSO_CONTAINER}} >/dev/null 2>&1 || true
+      - docker run -d --name {{.SSO_CONTAINER}} -p 127.0.0.1:{{.SSO_PORT}}:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin -v "$PWD/testdata/keycloak:/opt/keycloak/data/import:ro,z" quay.io/keycloak/keycloak:26.8.4 start-dev --import-realm >/dev/null
+      - for i in $(seq 90); do curl -sf {{.SSO_ISSUER}}/.well-known/openid-configuration >/dev/null && exit 0; sleep 2; done; echo "Keycloak did not start" >&2; exit 1
+
+  sso:down:
+    desc: Remove the local Keycloak
+    cmds:
+      - docker rm -f {{.SSO_CONTAINER}}
+
+  serve:sso:
+    desc: Run the server with single sign-on through the local Keycloak, on {{.SERVER}}
+    deps: [db:up, web:build, sso:up]
+    env:
+      PATCHSCAPE_OIDC_ISSUER: "{{.SSO_ISSUER}}"
+      PATCHSCAPE_OIDC_CLIENT_ID: patchscape
+      PATCHSCAPE_OIDC_CLIENT_SECRET: local-sso-secret
+      PATCHSCAPE_PUBLIC_URL: "{{.SERVER}}"
+      PATCHSCAPE_OIDC_ROLES: security=patchscape-security,reader=patchscape-readers
+      PATCHSCAPE_READ_TOKEN: ""
+      PATCHSCAPE_JIRA_URL: '{{if eq .JIRA "on"}}http://127.0.0.1:8099{{end}}'
+      PATCHSCAPE_JIRA_TOKEN: local-jira-token
+      PATCHSCAPE_JIRA_PROJECT: OPS
+    cmds:
+      - go run ./cmd/patchscape serve
+
+  jira:
+    desc: Run a fake Jira on 127.0.0.1:8099, to try tickets; start the server with JIRA=on
+    cmds:
+      - go run ./tools/fakejira
+
+  feeds:
+    desc: Download the public feeds (KEV, EPSS) into the development database
+    deps: [db:up]
+    cmds:
+      - go run ./cmd/patchscape feeds
+
+  source:
+    desc: "Create a source or replace its token, and print the token: task source -- <name>"
+    deps: [db:up]
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - go run ./cmd/patchscape source {{.CLI_ARGS}}
+
+  demo:
+    desc: Send a sample report as the "demo" source (needs `task serve` in another terminal)
+    deps: [db:up]
+    vars:
+      NOW:
+        sh: date -u +%Y-%m-%dT%H:%M:%SZ
+    cmds:
+      - PATCHSCAPE_SOURCE_TOKEN={{.DEMO_TOKEN}} go run ./cmd/patchscape source demo
+      - >-
+        sed 's/__NOW__/{{.NOW}}/g' testdata/demo-report.json |
+        curl -fsS -X POST -H "Authorization: Bearer {{.DEMO_TOKEN}}" -H "Content-Type: application/json"
+        --data-binary @- {{.SERVER}}/api/v1/reports
+      - echo
+
+  collect:
+    desc: "Collect the cluster of the current kubectl context once: task collect -- <source token>"
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - defer: kill $(cat .task/kubectl-proxy.pid) 2>/dev/null; rm -f .task/kubectl-proxy.pid
+      - mkdir -p .task && (kubectl proxy --port 8001 >/dev/null & echo $! > .task/kubectl-proxy.pid) && sleep 2
+      - PATCHSCAPE_KUBE_URL=http://127.0.0.1:8001 PATCHSCAPE_SERVER={{.SERVER}} PATCHSCAPE_SOURCE_TOKEN={{.CLI_ARGS}} go run ./cmd/patchscape collect
+
+  api:
+    desc: "Query the read API: task api -- components | sources | components/1/findings | vulnerabilities/CVE-…/findings"
+    requires:
+      vars: [CLI_ARGS]
+    cmds:
+      - 'curl -fsS -H "Authorization: Bearer {{.READ_TOKEN}}" {{.SERVER}}/api/v1/{{.CLI_ARGS}}'
+      - echo
+
+  # Snapshots of a real cluster describe its flaws: they stay in .private/, which git ignores.
+  snapshot:take:
+    desc: "Copy a cluster read-only and scan its images with Trivy, without Trivy Operator: task snapshot:take CONTEXT=<kubectl context> NAME=<name>"
+    requires:
+      vars: [CONTEXT, NAME]
+    vars:
+      DIR: .private/testdata/{{.NAME}}
+    cmds:
+      - mkdir -p {{.DIR}}/kube/api/v1 {{.DIR}}/kube/apis/apps/v1 {{.DIR}}/kube/apis/batch/v1 {{.DIR}}/kube/apis/networking.k8s.io/v1
+      - for r in pods:api/v1/pods deployments.apps:apis/apps/v1/deployments statefulsets.apps:apis/apps/v1/statefulsets daemonsets.apps:apis/apps/v1/daemonsets replicasets.apps:apis/apps/v1/replicasets cronjobs.batch:apis/batch/v1/cronjobs jobs.batch:apis/batch/v1/jobs; do kubectl --context {{.CONTEXT}} get ${r%%:*} -A -o json | jq -f tools/snapshot/minimize.jq > {{.DIR}}/kube/${r#*:} || exit 1; done
+      - for r in services:api/v1/services ingresses.networking.k8s.io:apis/networking.k8s.io/v1/ingresses; do kubectl --context {{.CONTEXT}} get ${r%%:*} -A -o json | jq -f tools/snapshot/network.jq > {{.DIR}}/kube/${r#*:} || exit 1; done
+      - go run ./tools/snapshot images {{.DIR}} | tools/snapshot/scan.sh {{.DIR}}
+      - go run ./tools/snapshot reports {{.DIR}}
+
+  snapshot:reports:
+    desc: "Rebuild the Trivy Operator reports of a snapshot: task snapshot:reports NAME=<name>"
+    requires:
+      vars: [NAME]
+    cmds:
+      - go run ./tools/snapshot reports .private/testdata/{{.NAME}}
+
+  snapshot:replay:
+    desc: "Collect a snapshot as if it were a cluster, into the source <name> (needs `task serve`): task snapshot:replay NAME=<name>"
+    deps: [db:up]
+    requires:
+      vars: [NAME]
+    vars:
+      TOKEN: local-snapshot-{{.NAME}}-token
+    cmds:
+      - PATCHSCAPE_SOURCE_TOKEN={{.TOKEN}} go run ./cmd/patchscape source {{.NAME}}
+      - PATCHSCAPE_SERVER={{.SERVER}} PATCHSCAPE_SOURCE_TOKEN={{.TOKEN}} go run ./tools/snapshot replay .private/testdata/{{.NAME}}
+
+  web:install:
+    desc: Install the dependencies of the interface
+    dir: web
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci --no-audit --no-fund
+
+  web:build:
+    desc: Type-check and build the interface into web/dist, which the server embeds
+    deps: [web:install]
+    dir: web
+    cmds:
+      - npm run -s check
+      - npm run -s build
+
+  web:watch:
+    desc: Rebuild the interface on each change (restart `task serve` to embed it)
+    deps: [web:install]
+    dir: web
+    cmds:
+      - npm run -s watch

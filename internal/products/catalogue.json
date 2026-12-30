@@ -1,0 +1,25 @@
+{
+  "comment": "Products recognized from the image of a container. images: repository without its registry, matched whole or as the end of a path. cpe: part:vendor:product of the NVD dictionary, checked against the number of CVEs NVD returns. version: taken from the tag, v and suffixes dropped. editions: a word in the tag gives the software edition. Change it in configuration, never in the code.",
+  "products": [
+    { "name": "Jenkins", "images": ["jenkins/jenkins"], "cpe": ["a:jenkins:jenkins"], "editions": { "lts": "lts" }, "defaultEdition": "-" },
+    { "name": "Nexus Repository", "images": ["sonatype/nexus3"], "cpe": ["a:sonatype:nexus_repository_manager"] },
+    { "name": "Grafana", "images": ["grafana/grafana", "grafana/grafana-enterprise", "grafana/grafana-oss", "bitnami/grafana"], "cpe": ["a:grafana:grafana"] },
+    { "name": "Grafana Loki", "images": ["grafana/loki"], "cpe": ["a:grafana:loki"] },
+    { "name": "Grafana Tempo", "images": ["grafana/tempo"], "cpe": ["a:grafana:tempo"] },
+    { "name": "Grafana Alloy", "images": ["grafana/alloy"], "cpe": ["a:grafana:alloy"] },
+    { "name": "Keycloak", "images": ["keycloak/keycloak", "bitnami/keycloak"], "cpe": ["a:redhat:keycloak"] },
+    { "name": "RabbitMQ", "images": ["rabbitmq", "bitnami/rabbitmq", "bitnamilegacy/rabbitmq"], "cpe": ["a:pivotal_software:rabbitmq", "a:vmware:rabbitmq"] },
+    { "name": "Traefik", "images": ["traefik", "traefik/traefik"], "cpe": ["a:traefik:traefik"] },
+    { "name": "GitHub Actions runner", "images": ["actions/actions-runner"], "cpe": ["a:github:runner"] },
+    { "name": "Flux kustomize-controller", "images": ["fluxcd/kustomize-controller"], "cpe": ["a:fluxcd:kustomize-controller"] },
+    { "name": "Flux helm-controller", "images": ["fluxcd/helm-controller"], "cpe": ["a:fluxcd:helm-controller"] },
+    { "name": "Velero", "images": ["velero/velero"], "cpe": ["a:vmware:velero"] },
+    { "name": "Wazuh", "images": ["wazuh/wazuh-manager", "wazuh/wazuh-indexer", "wazuh/wazuh-dashboard"], "cpe": ["a:wazuh:wazuh"] },
+    { "name": "Vaultwarden", "images": ["vaultwarden/server"], "cpe": ["a:dani-garcia:vaultwarden"] },
+    { "name": "MongoDB", "images": ["mongo", "bitnami/mongodb", "bitnamilegacy/mongodb"], "cpe": ["a:mongodb:mongodb"] },
+    { "name": "Redis", "images": ["redis", "bitnami/redis", "bitnamilegacy/redis"], "cpe": ["a:redis:redis", "a:redislabs:redis"] },
+    { "name": "PostgreSQL", "images": ["postgres", "bitnami/postgresql", "bitnamilegacy/postgresql"], "cpe": ["a:postgresql:postgresql"] },
+    { "name": "CoreDNS", "images": ["coredns/coredns", "eks/coredns"], "cpe": ["a:coredns.io:coredns"] },
+    { "name": "kube-state-metrics", "images": ["kube-state-metrics/kube-state-metrics"], "cpe": ["a:kubernetes:kube-state-metrics"] }
+  ]
+}

@@ -1,0 +1,22 @@
+# Local trial only: the database password is public.
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: patchscape
+      POSTGRES_PASSWORD: patchscape
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "patchscape"]
+      interval: 2s
+      retries: 30
+  patchscape:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PATCHSCAPE_DATABASE_URL: postgres://patchscape:patchscape@db:5432/patchscape
+      PATCHSCAPE_READ_TOKEN: ${PATCHSCAPE_READ_TOKEN:?choose a token}
+    ports: ["127.0.0.1:8080:8080"]
+volumes:
+  db:
